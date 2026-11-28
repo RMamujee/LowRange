@@ -22,6 +22,9 @@ const WHEEL_V0 = 3.0, WHEEL_V1 = 5.0; // wheel closing speed (m/s): no wheel dam
 // its spot: HOLD_BETA of the slide since it stopped is taken back per step (at most HOLD_MAX m),
 // and its grip rows get a little compliance, HOLD_CFM (m/s per N·s), like the tread's.
 const STICK_V = 0.04, HOLD_BETA = 0.1, HOLD_MAX = 0.05, HOLD_CFM = 1e-4;
+// A loose prop under tyres standing still (none rolling or spinning faster than PIN_V) for 0.1 s is
+// pinned: a fixed body, ground for the hold, until they move on again (postPhysics, step 2).
+const PIN_V = 0.15;
 
 // ---- tiny vector/quaternion helpers (plain objects, no three.js) ----
 const v = (x, y, z) => ({ x, y, z });
@@ -392,8 +395,28 @@ export class Vehicle {
   }
 
   destroy() {
+    if (this.pinned) for (const [inf, body] of this.pinned) this.unpin(inf, body); // nothing stays pinned under a removed truck
     for (const b of this.allBodies) this.world.removeRigidBody(b);
     this.crash.removeDebris(); // torn-off parts lying around go with the truck
+  }
+
+  // A loose prop pinned under standing tyres (postPhysics, step 2) is made a fixed body until it
+  // lets go: it is then ground like any rock, so the static hold works on it unchanged and the
+  // engine can't rattle a light stone squeezed between a 1-2 t truck and the ground. It is at rest
+  // when pinned (its velocity is zeroed) and comes back as a dynamic body at rest, so pinning and
+  // letting go add no energy.
+  pin(inf, body) {
+    inf.held = true; inf.over = 0; inf.movT = 0;
+    body.setLinvel(v(0, 0, 0), true); body.setAngvel(v(0, 0, 0), true);
+    body.setBodyType(this.R.RigidBodyType.Fixed, true);
+    (this.pinned ||= new Map()).set(inf, body);
+  }
+  unpin(inf, body) {
+    inf.held = false; inf.holdT = 0;
+    this.pinned?.delete(inf);
+    if (!this.world.bodies.contains(body.handle) || !body.isFixed()) return; // (removed with its prop, or already loose)
+    body.setBodyType(this.R.RigidBodyType.Dynamic, true);
+    body.setLinvel(v(0, 0, 0), true); body.setAngvel(v(0, 0, 0), true);
   }
 
   // Rebuild at a new pose, keeping drivetrain state.
@@ -625,7 +648,8 @@ export class Vehicle {
         const vp = add(lv, cross(kv, r));
         // a loose prop under the tyre (physics_props.js): see step 2
         const ob = ev.other.parent();
-        const dyn = ob && ob.isDynamic() && this.terrain.propInfo && this.terrain.propInfo.get(ev.other.handle);
+        const inf = ob && this.terrain.propInfo && this.terrain.propInfo.get(ev.other.handle);
+        const dyn = inf && (ob.isDynamic() || inf.held) ? inf : null; // (a pinned prop is a fixed body for now: see step 2)
         patches.push({ wheel: i, p, n, d, e, k, vp, N: len0, mat: this.matOf(ev.other, p), ob: dyn ? ob : null, prop: dyn || null, oh: ev.other.handle }); // oh: what it stands on (static-hold anchor key)
         this.wheelState[i].contact = true;
       }
@@ -714,26 +738,31 @@ export class Vehicle {
     //    what the ground will do to it next step (not applied: the engine's contacts do that):
     //    friction at its resting point (mu x load), its footprint against tipping (load x
     //    arm; a log has almost none about its long axis, so it rolls) and twisting.
-    //  - held: once it has rested with the tyres on it standing still (not rolling, not
-    //    spinning) for 0.1 s, i.e. a parked or held truck pins it, it is treated as static
-    //    ground and the reaction goes straight into the ground, until the tyres on it roll or
-    //    spin again for 0.1 s, or their total force on it (normal + grip) beats mu_ground x
-    //    its pressed-down load for 50 ms. (The single-point ground model can't match the
-    //    engine's multi-point contact under a parked tyre; solved as a body there, a pinned
-    //    stone rattles.)
+    //  - held (pinned): once it has rested with the tyres on it standing still (not rolling, not
+    //    spinning faster than PIN_V) for 0.1 s, i.e. a parked or held truck pins it, it becomes a
+    //    fixed body (pin / unpin) and is ground like any rock: the static hold below works on it,
+    //    and the reaction goes straight into the ground, within what its footing holds (mu 0.8
+    //    x its pressed-down load). It lets go, at rest, when the tyres on it roll or spin again
+    //    for 0.1 s, when their total force on it (normal + grip) beats mu_ground x its pressed-down
+    //    load for 50 ms, or when no tyre stands on it. (The single-point ground model can't match
+    //    the engine's multi-point contact under a parked tyre; solved as a body there, a pinned
+    //    stone rattles. Left dynamic but unsolved, the engine pushed it about with the tyre's
+    //    normal force alone and it rocked every few seconds: see HANDOFF.)
     const props = [];
     for (const pt of patches) {
       if (!pt.ob) continue;
       let pr = props.find((q) => q.body === pt.ob);
-      if (!pr) props.push(pr = { body: pt.ob, info: pt.prop, load: pt.ob.mass() * G, anchors: [] });
+      if (!pr) props.push(pr = { body: pt.ob, info: pt.prop, load: (pt.prop.mass ??= pt.ob.mass()) * G, anchors: [], np: 0 });
       pr.load += Math.max(0, pt.n.y) * pt.N; // the tyre pressing the prop into the ground
+      pr.np++;
       pt.pr0 = pr;
       // the tyre standing still on it (neither rolling nor spinning): it must be pinned
-      if (len(pt.vp) > 0.15 || Math.abs(dot(pt.vp, pt.d) + pt.k * spins[pt.wheel]) > 0.15) pr.moving = true;
+      if (len(pt.vp) > PIN_V || Math.abs(dot(pt.vp, pt.d) + pt.k * spins[pt.wheel]) > PIN_V) pr.moving = true;
     }
     for (const pr of props) {
       const c = pr.body.collider(0);
-      world.contactPairsWith(c, (o) => {
+      if (pr.info.held) pr.rest = true; // pinned: a fixed body (no contacts with the fixed ground), and it was resting
+      else world.contactPairsWith(c, (o) => {
         if (pr.rest || o.collisionGroups() === GROUP_VEHICLE) return;
         world.contactPair(c, o, (mf) => { if (mf.numContacts() > 0) pr.rest = true; });
       });
@@ -774,6 +803,7 @@ export class Vehicle {
     // slope too steep or slippery still slides (the patch then moves too fast to count as
     // standing and forgets its anchor). Rolling and spinning tyres are unchanged.
     const gw = world.gravity, hold = new Map(), held0 = this.hold || new Map();
+    let pinHeld = false; // a standing tyre on a pinned prop (see below)
     for (const pt of patches) {
       const s = spins[pt.wheel];
       const slipL = dot(pt.vp, pt.d) + pt.k * s;
@@ -787,13 +817,19 @@ export class Vehicle {
       let vL = slipL, vA = slipLat;
       // (standing: ignoring the downslope gravity kick the engine's step just added, 1-2 cm/s on a slope)
       const gt = sub(gw, scale(pt.n, dot(gw, pt.n)));
-      if (!pt.pr0 && len(sub(pt.vp, scale(gt, h))) < STICK_V && Math.abs(pt.k * s) < STICK_V) {
-        const vc = this.chassis.velocityAtPoint(pt.p);
-        // anchor key: wheel + what it stands on (`oh`, the other collider's handle). A patch type
-        // without one is keyed by its place in this step's list, so two never share an anchor
-        const key = pt.wheel + ':' + (pt.oh ?? 'n' + patches.indexOf(pt)), cp = this.chassis.translation();
+      // a loose prop pinned under standing tyres (pr0.held: a fixed body until it lets go) is ground too
+      const pin = !!(pt.pr0 && pt.pr0.held);
+      // anchor key: wheel + what it stands on (`oh`, the other collider's handle). A patch type
+      // without one is keyed by its place in this step's list, so two never share an anchor
+      const key = pt.wheel + ':' + (pt.oh ?? 'n' + patches.indexOf(pt));
+      // A held patch on a pinned prop stays held up to PIN_V, the speed that lets the prop go (it can
+      // carry only what the prop's footing holds, below: at that limit it slides a little, and dropping
+      // in and out of the hold at STICK_V there flipped its grip across the whole range every step)
+      const stick = pin && held0.has(key) ? PIN_V : STICK_V;
+      if ((!pt.pr0 || pin) && len(sub(pt.vp, scale(gt, h))) < stick && Math.abs(pt.k * s) < stick) {
+        const vc = this.chassis.velocityAtPoint(pt.p), cp = this.chassis.translation();
         const ang = this.wheelState[pt.wheel].angle;
-        const a = held0.get(key) || { w: pt.p, lp: qrot(inv, sub(pt.p, cp)), ang }; // anchor: where it stopped
+        const a0 = held0.get(key), a = a0 || { w: pt.p, lp: qrot(inv, sub(pt.p, cp)), ang }; // anchor: where it stopped
         hold.set(key, a);
         const off = sub(add(cp, qrot(cq, a.lp)), a.w); // how far that bit of the truck has moved since
         // slide = that movement, less what the tyre rolled (a free wheel may roll, not slide)
@@ -802,13 +838,63 @@ export class Vehicle {
         vL = dot(vc, pt.d) + pt.k * s + dot(gw, pt.d) * h + (HOLD_BETA * eL) / h;
         vA = dot(vc, pt.e) + dot(gw, pt.e) * h + (HOLD_BETA * eA) / h;
         pt.held = true;
+        pt.hold = { a, off, old: !!a0, roll: pt.k * (ang - a.ang), vL: vL - (HOLD_BETA * eL) / h, vA: vA - (HOLD_BETA * eA) / h };
+        if (pin) pinHeld = true;
       }
       pt.rowL = rowFor(pt, pt.d, vL, pt.cap);
       slips[pt.wheel] = Math.max(slips[pt.wheel], Math.hypot(slipL, slipLat));
       pt.rowA = rowFor(pt, pt.e, vA, ds ? pt.cap * ds.lat : pt.cap); // [deep sand] weaker sideways on dune sand (a held tyre too: past this it slides and the hold lets go)
       if (pt.held || ds) pt.rowL.cfm = pt.rowA.cfm = HOLD_CFM; // [deep sand] soft sand is compliant too: no stiff squeeze modes eating the grip while a tyre slides
+      if (pin) { // a pinned prop passes the tyre's push into the ground: never more than its footing holds
+        // (mu 0.8 x its pressed-down load, horizontally: the break-out test below, less its margin). The grip
+        // (L0, A0) that cancels the normal's sideways push on the prop is the box's centre.
+        const nh = scale(pt.n, pt.N * h), det = pt.d.x * pt.e.z - pt.d.z * pt.e.x;
+        if (Math.abs(det) > 0.5) {
+          const L0 = (-nh.x * pt.e.z + nh.z * pt.e.x) / det, A0 = (-pt.d.x * nh.z + pt.d.z * nh.x) / det;
+          const r = (0.8 * pt.pr0.load * h) / pt.pr0.np / Math.SQRT2; // a box inside that circle
+          for (const [row, c] of [[pt.rowL, L0], [pt.rowA, A0]]) {
+            const lo = Math.max(row.lo, c - r), hi = Math.min(row.hi, c + r);
+            if (lo <= hi) { row.lo = lo; row.hi = hi; }
+          }
+        }
+      }
       loads[pt.wheel] += pt.N;
       rrs[pt.wheel] = Math.max(rrs[pt.wheel], rr);
+    }
+    // With a pinned prop under a standing tyre the anchors must agree. Each anchor is taken where
+    // its patch stopped, and a prop is pinned 0.1 s after the truck stops (or again after a wobble),
+    // so its anchor comes from a later pose than the others. No motion of the one rigid chassis can
+    // then satisfy them all, and they pull against each other for good: every held patch sits at
+    // mu x N (on fixed ground that squeeze goes into the ground unseen; on a pinned prop it is a
+    // load its footing can't take, and the prop breaks loose or the patch slips). So the offsets of
+    // the anchors already held last step are fitted with one rigid move of the truck over the
+    // ground (sideways, fore-aft and yaw), and every anchor is moved by what that move doesn't
+    // explain (a new one starts out agreeing with it: it can't drag the others along, which would
+    // let a tyre that keeps touching down and lifting walk the truck away). The hold then only
+    // takes back how far the truck as a whole has moved, as it does with anchors taken together.
+    if (pinHeld) {
+      const hp = patches.filter((pt) => pt.hold), old = hp.filter((pt) => pt.hold.old);
+      if (hp.length > 1 && old.length) {
+        let cx = 0, cz = 0, tx = 0, tz = 0;
+        for (const pt of old) { cx += pt.hold.a.w.x; cz += pt.hold.a.w.z; tx += pt.hold.off.x; tz += pt.hold.off.z; }
+        cx /= old.length; cz /= old.length; tx /= old.length; tz /= old.length;
+        let num = 0, den = 0;
+        for (const pt of old) {
+          const rx = pt.hold.a.w.x - cx, rz = pt.hold.a.w.z - cz;
+          num += rz * (pt.hold.off.x - tx) - rx * (pt.hold.off.z - tz); den += rx * rx + rz * rz;
+        }
+        const th = den > 0.25 ? num / den : 0; // yaw (rad): moves a point r by (th r.z, 0, -th r.x); none from one anchor
+        for (const pt of hp) {
+          const H0 = pt.hold, rx = H0.a.w.x - cx, rz = H0.a.w.z - cz;
+          const res = v(H0.off.x - tx - th * rz, 0, H0.off.z - tz + th * rx); // what the rigid move doesn't explain
+          H0.a.w = add(H0.a.w, res); // kept: the anchor stays re-based in later steps
+          const off = sub(H0.off, res);
+          const eL = Math.max(-HOLD_MAX, Math.min(HOLD_MAX, dot(off, pt.d) + H0.roll));
+          const eA = Math.max(-HOLD_MAX, Math.min(HOLD_MAX, dot(off, pt.e)));
+          pt.rowL.v0 = H0.vL + (HOLD_BETA * eL) / h;
+          pt.rowA.v0 = H0.vA + (HOLD_BETA * eA) / h;
+        }
+      }
     }
 
     // [tyre pressure] soft tyres at speed give sideways (lower cornering stiffness): compliance on the
@@ -843,8 +929,7 @@ export class Vehicle {
     for (const pt of patches) {
       let L = pt.rowL.imp, A = pt.rowA.imp;
       const mag = Math.hypot(L, A);
-      if (mag > pt.cap && mag > 0) { L *= pt.cap / mag; A *= pt.cap / mag; }
-      const P = add(scale(pt.d, L), scale(pt.e, A));
+      if (mag > pt.cap && mag > 0) { L *= pt.cap / mag; A *= pt.cap / mag; }      const P = add(scale(pt.d, L), scale(pt.e, A));
       const Pu = scale(up, dot(P, up));
       this.wheels[pt.wheel].applyImpulse(Pu, true);
       this.chassis.applyImpulseAtPoint(sub(P, Pu), pt.p, true);
@@ -859,20 +944,20 @@ export class Vehicle {
       const inf = pr.info;
       if (pr.held) { // can the ground still hold it?
         const R = pr.R || v(0, 0, 0);
-        inf.over = Math.hypot(R.x, R.z) > 0.8 * 1.15 * (pr.body.mass() * G + Math.max(0, -R.y)) ? (inf.over || 0) + 1 : 0;
+        inf.over = Math.hypot(R.x, R.z) > 0.8 * 1.15 * (inf.mass * G + Math.max(0, -R.y)) ? (inf.over || 0) + 1 : 0;
         inf.movT = pr.moving ? (inf.movT || 0) + h : 0;
-        if (inf.over >= 10) { // overloaded for 50 ms: breaks loose, and takes this step's push
-          inf.held = false; inf.holdT = 0;
-          for (const pt of patches) if (pt.pr0 === pr) pt.ob.applyImpulseAtPoint(scale(add(scale(pt.d, pt.imp), scale(pt.e, pt.lat)), -1), pt.p, true);
-        } else if (inf.movT >= 0.1) { inf.held = false; inf.holdT = 0; } // driven on again
+        // overloaded for 50 ms: it breaks loose, at rest; from the next step the tyre's push on it is
+        // solved with its own mass in the solve (a whole step's grip impulse put on a 5-25 kg stone in
+        // one go, as this used to, fired it off at about 1 m/s and 10-15 rad/s)
+        if (inf.over >= 10) this.unpin(inf, pr.body);
+        else if (inf.movT >= 0.1) this.unpin(inf, pr.body); // driven on again
       } else { // resting under a standing tyre for 0.1 s: held
         inf.holdT = pr.rest && !pr.moving ? (inf.holdT || 0) + h : 0;
-        if (inf.holdT >= 0.1) { // pinned: drop the jiggle left over from being solved as loose
-          inf.held = true; inf.over = 0;
-          pr.body.setLinvel(v(0, 0, 0), true); pr.body.setAngvel(v(0, 0, 0), true);
-        }
+        if (inf.holdT >= 0.1) this.pin(inf, pr.body);
       }
     }
+    // a pinned prop no tyre stands on any more (lifted off, driven off, teleported away) lets go
+    if (this.pinned) for (const [inf, body] of this.pinned) if (!props.some((pr) => pr.info === inf)) this.unpin(inf, body);
     for (let i = 0; i < 4; i++) {
       if (this.broken[i]) { this.wheelState[i].grounded = false; continue; }
       const dS = spins[i] - this.wheelSpin(i);
