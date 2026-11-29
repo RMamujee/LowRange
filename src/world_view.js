@@ -11,6 +11,7 @@ import { BACKDROP } from './gfx/palette.js';
 import { cullBeyond } from './gfx/pipeline.js';
 import { fitFace, signpost, bannerBoard, faceYaw, signMaterial } from './art/signs.js';
 import { baseVertexHeight } from './fx/mud_view.js'; // [tyre fx]
+import { buildTrailMarkers } from './art/trail_markers.js';
 const NROADS = ROADS.length;
 
 export function buildTerrainMesh() {
@@ -74,8 +75,14 @@ export function buildBackdrop() {
   return g;
 }
 
+// Every rock is its own convex hull (the same one its collider uses), so the hulls are merged into
+// meshes rather than instanced: one mesh per CHUNK x CHUNK m tile, so the tiles off screen are culled
+// (one merged mesh for the whole map drew every rock every frame, in the shadow pass too). A few
+// dozen draw calls for many thousands of rocks.
+const ROCK_CHUNK = 64;
 export function buildRocks(rocks) {
-  const geos = [];
+  const tiles = new Map();
+  let n = 0;
   for (const r of rocks) {
     const pts = [];
     for (let i = 0; i < r.pts.length; i += 3) pts.push(new THREE.Vector3(r.pts[i], r.pts[i + 1], r.pts[i + 2]));
@@ -84,11 +91,19 @@ export function buildRocks(rocks) {
     g.rotateY(r.rotY);
     g.translate(r.x, r.y, r.z);
     // same hull, pixel-art skin: welded smooth normals + lit-top/dark-base tone (src/gfx/terrain_look.js)
-    geos.push(shapeRockGeometry(g, r.ledge, geos.length));
+    const key = `${Math.floor(r.x / ROCK_CHUNK)},${Math.floor(r.z / ROCK_CHUNK)}`;
+    if (!tiles.has(key)) tiles.set(key, []);
+    tiles.get(key).push(shapeRockGeometry(g, r.ledge, n++));
   }
-  const mesh = new THREE.Mesh(mergeGeometries(geos), rockMaterial());
-  mesh.castShadow = true; mesh.receiveShadow = true;
-  return mesh;
+  const root = new THREE.Group(); root.name = 'rocks';
+  for (const geos of tiles.values()) {
+    const geo = mergeGeometries(geos);
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, rockMaterial());
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    root.add(mesh);
+  }
+  return root;
 }
 
 // trees (on their physics colliders) plus all the decorative set dressing (src/art/dressing.js);
@@ -190,48 +205,9 @@ export function buildMarkers(scene) {
   roadPts.forEach(([x, y, z], i) => { m.makeTranslation(x, y + 0.55, z); white.setMatrixAt(i, m); m.makeTranslation(x, y + 0.95, z); refl.setMatrixAt(i, m); });
   white.castShadow = true;
   scene.add(white, refl);
-  // trail markers: posts topped with the difficulty colour, alternating sides, at the corridor's
-  // edge (a crawl corridor opens up at its cruxes: src/maps/trailpark.js)
-  const widthAt = (t, s) => { if (!t.corridor) return t.width; const P = t.pts; let i = 1; while (i < P.length - 1 && P[i].s < s) i++; return P[i].w; };
-  for (const t of TRAILS) {
-    const pts = [];
-    let side = 1;
-    for (let s = 8; s < t.length - 5; s += 11) {
-      const p = pathPoint(t, s);
-      const off = (widthAt(t, s) / 2 + 0.9) * side; side = -side;
-      const x = p.x - p.tz * off, z = p.z + p.tx * off;
-      pts.push([x, heightAt(x, z), z]);
-    }
-    // where a crux's lines split: a pair of posts either side of each line's way in, topped with the
-    // trail's colour for the easy (rated) line, black for the hard one, red for the extreme one
-    const lanePosts = { easy: [], hard: [], extreme: [] };
-    // (maps built with src/maps/widecrawl.js have no laneLat: their own view modules place their line posts)
-    for (const c of (t.laneLat ? t.cruxes || [] : [])) for (const ln of c.lanes) {
-      const s = c.s0 - 1, p = pathPoint(t, s), L = t.laneLat(c, ln.name, c.s0);
-      for (const d of [-1.7, 1.7]) { const x = p.x - p.tz * (L + d), z = p.z + p.tx * (L + d); lanePosts[ln.name].push([x, heightAt(x, z), z]); }
-    }
-    const all = [...pts, ...lanePosts.easy, ...lanePosts.hard, ...lanePosts.extreme];
-    const posts = new THREE.InstancedMesh(postG, new THREE.MeshStandardMaterial({ color: 0x6b5a44 }), all.length);
-    all.forEach(([x, y, z], i) => { m.makeTranslation(x, y + 0.55, z); posts.setMatrixAt(i, m); });
-    const topG = new THREE.BoxGeometry(0.2, 0.25, 0.2), topCol = t.diff === 'green' || t.diff === 'blue' ? DIFF[t.diff].hex : 0x111111;
-    for (const [list, col, em] of [[[...pts, ...lanePosts.easy], topCol, t.diff === 'blue' ? 0x0a2040 : t.diff === 'green' ? 0x0a300f : 0x000000], [lanePosts.hard, 0x111111, 0], [lanePosts.extreme, 0xc8281e, 0x400a06]]) {
-      if (!list.length) continue;
-      const tops = new THREE.InstancedMesh(topG, new THREE.MeshStandardMaterial({ color: col, emissive: em }), list.length);
-      list.forEach(([x, y, z], i) => { m.makeTranslation(x, y + 1.2, z); tops.setMatrixAt(i, m); });
-      scene.add(tops);
-    }
-    scene.add(posts);
-    // and a signpost at each crux's way in naming it and its lines, left to right
-    for (const c of t.cruxes || []) {
-      const p = pathPoint(t, Math.max(1, c.s0 - 4)), label = { easy: 'EASY', hard: 'HARD', extreme: 'EXTREME' };
-      // a lane names its line as `name` (trail park, Gauntlet) or `line` (widecrawl.js maps)
-      const names = [...new Set(c.lanes.map((ln) => label[ln.name ?? ln.line]).filter(Boolean))];
-      const face = fitFace({ title: c.name, sub: names.join(' · '), diff: t.diff, maxTitleW: 60 }, { m: SIGN_M });
-      const hw = t.halfWidthAt ? t.halfWidthAt(Math.max(1, c.s0 - 4)).right : widthAt(t, c.s0 - 4) / 2;
-      const side = -(hw + 1.0 + face.w / 2), sx = p.x - p.tz * side, sz = p.z + p.tx * side;
-      scene.add(signpost(sx, sz, faceYaw([-p.tx, -p.tz], sx, sz, p.x, p.z, 0.2), face));
-    }
-  }
+  // trail markers: one kind per trail, its rating, on posts either side of the corridor
+  // (src/art/trail_markers.js; where they stand: src/trail_marks.js, shared with the maps)
+  scene.add(buildTrailMarkers({ paths: TRAILS, roads: ROADS, heightAt, skip: (x, z) => materialAt(x, z) === MAT.WATER }));
   // signposts + gates at both trail ends
   const gates = [];
   for (const t of TRAILS) {

@@ -1,8 +1,10 @@
 // Autopilot on The Gauntlet (MAP=crawl): drive the course from the start gate (or from any
 // stage gate) and report, per rig, the furthest stage reached and the time spent in each stage.
-// Through the wide stages it keeps to one marked line: LINE=easy (default), hard or extreme.
+// Through the wide stages it keeps to one lane's line: LINE=left (default), mid or right (all three
+// at the stage's rating; the old names easy / hard / extreme still work: left / mid / right).
 // Unlike test/trails.mjs it drives each rig as it comes (its own lockers, 4WD, low range if it
 // has one) and paces by stage: brisk on the bog, slow on ledges.
+// Stuck for RETRY s (default 20, RETRY=0: off) it backs up and tries the next lane.
 // usage: node test/crawl.mjs [ids=lc70,taco,wrx] [fromStage=1] [toStage=12] [stuckSecs=45]
 //   e.g. node test/crawl.mjs lc70 11 11   -> just the Waterfall, from its gate
 process.env.MAP = 'crawl';
@@ -12,7 +14,7 @@ const { generateRocks, generateTrees, buildTerrainPhysics, heightAt, TRAILS, MAP
 const { ALL_VEHICLES } = await import('../src/specs.js');
 const { Vehicle } = await import('../src/vehicle.js');
 await RAPIER.init();
-const H = 1 / 200;
+const H = 1 / 200, RETRY = +(process.env.RETRY ?? 20);
 const t = TRAILS[0], STAGES = MAP.STAGES;
 const ids = (process.argv[2] || 'lc70,taco,wrx').split(',');
 const from = +(process.argv[3] || 1), to = +(process.argv[4] || STAGES.length), stuckSecs = +(process.argv[5] || 45);
@@ -24,9 +26,11 @@ const rocks = generateRocks();
 for (const r of rocks) { let m = 0, top = -1e9; for (let i = 0; i < r.pts.length; i += 3) { m = Math.max(m, Math.hypot(r.pts[i], r.pts[i + 2])); top = Math.max(top, r.pts[i + 1]); } r.rad = m; r.topH = r.y + top - heightAt(r.x, r.z); }
 // line choice keys on the rocks worth avoiding; low crawl-over rocks (under 0.33 m) are driven over
 const near = rocks.filter((r) => !r.ledge && !r.over && r.topH > 0.33); // (the packed crawl-overs of an extreme garden line are driven over)
-// the line driven through the wide stages: LINE=easy (default, the rated route), hard or extreme
-const LINE = (process.env.LINE || 'easy').toLowerCase();
-const lineOf = (s) => t.lineAt(LINE, s);
+// the lane driven through the wide stages: LINE=left (default), mid or right
+const LINE = ({ easy: 'left', hard: 'mid', extreme: 'right' })[(process.env.LINE || 'left').toLowerCase()] ?? (process.env.LINE || 'left').toLowerCase();
+const LANES = ['left', 'mid', 'right'];
+let lane = LINE; // the lane being driven: a stuck run backs up and tries the next one (RETRY below)
+const lineOf = (s) => t.lineAt(lane, s);
 function pickLine(s, spec) { // lateral offset with the most clearance from boulders over the next 8 m, within 1.4 m of the line
   const L = lineOf(s), hw = t.pts[Math.min(t.pts.length - 1, Math.round(s / 0.5))].w / 2; let bestO = L, bestC = -1e9;
   for (let o = Math.max(-hw + 0.6, L - 1.4); o <= Math.min(hw - 0.6, L + 1.4) + 1e-6; o += 0.25) {
@@ -57,7 +61,8 @@ for (const id of ids) {
   car.airedDown = true; const d = car.dt; d.range = spec.ranges.low ? 'low' : 'high'; d.fourWD = true; d.gear = 1;
   d.lockF = !!spec.lockers.front; d.lockR = !!spec.lockers.rear;
   const inp = { throttle: 0, brake: 0, steer: 0 };
-  let s = Math.max(0, sStart), best = s, lastGain = 0, flips = 0, el = 0, stage = from - 1;
+  let s = Math.max(0, sStart), best = s, lastGain = 0, flips = 0, el = 0, stage = from - 1, rec = 0, lastRec = -1e9, tries = 0;
+  lane = LINE;
   const entered = []; // time each stage gate was crossed
   if (from > 1) entered[from - 1] = 0;
   const finishS = to >= STAGES.length ? STAGES.at(-1).gateS : STAGES[to].gateS;
@@ -73,6 +78,15 @@ for (const id of ids) {
       while (stage < STAGES.length && best >= STAGES[stage].gateS) { entered[stage] = el; stage++; }
       if (best >= finishS) break;
       if (el - lastGain > stuckSecs) break;
+      // a driver who doesn't stop at the first rock that holds him: after RETRY s (default 20) without
+      // progress it stops, backs up 3 s and tries the next lane (stuckSecs without progress: stuck)
+      if (rec > 0) {
+        rec -= 20 * H;
+        if (rec > 2.6) { inp.throttle = 0; inp.brake = 1; inp.steer = 0; } else { d.gear = -1; inp.brake = 0; inp.throttle = 0.55; inp.steer = 0; }
+        if (rec <= 0) { inp.throttle = 0; inp.brake = 1; d.gear = 1; car._line = 0; }
+        car.step(inp, H); continue;
+      }
+      if (RETRY > 0 && el - lastGain > RETRY && el - lastRec > RETRY + 4) { tries++; lastRec = el; rec = 3.4; lane = LANES[(LANES.indexOf(lane) + 1) % 3]; car.step(inp, H); continue; }
       if (i % 100 === 0) car._line = pickLine(s + 2, spec);
       const sl = Math.min(t.length, Math.max(s, 0) + 4 + spec.wheelbase), lk = pathPoint(t, sl), o = (car._line || 0) + lineOf(sl);
       const look = sStart < 0 && best < 5 && p.x < t.pts[0].x - 2 ? { x: t.pts[0].x, z: t.pts[0].z } : { x: lk.x - lk.tz * o, z: lk.z + lk.tx * o };
@@ -99,7 +113,7 @@ for (const id of ids) {
         world.contactPairsWith(col, (o) => world.contactPair(col, o, (m) => {
           let n = 0; for (let q = 0; q < m.numContacts(); q++) if (m.contactDist(q) < 0.02) n++;
           if (!n) return;
-          const r = terrain.rockHandles.has(o.handle) ? rocks.find((rr) => { const tp = o.parent()?.translation(); return tp && Math.abs(rr.x - tp.x) < 1e-3 && Math.abs(rr.z - tp.z) < 1e-3; }) : null;
+          const g = terrain.rockGroups?.get(o.handle), r = g ? { rad: 0, ledge: g.kind === 'ledge' } : null; // (rocks are grouped per tile: the group's kind)
           console.log(`  contact: ${nm}#${k} with ${r ? `rock r=${r.rad.toFixed(2)}${r.ledge ? ' ledge' : ''}` : o.handle === terrain.ground.handle ? 'ground' : 'other'} (${n} pts)`);
         }));
       }
@@ -110,7 +124,7 @@ for (const id of ids) {
   const times = STAGES.map((st, k) => (entered[k] != null && (entered[k + 1] != null || (k === STAGES.length - 1)) ? (entered[k + 1] ?? entered[k]) - entered[k] : null));
   const lastSt = MAP.stageAt(best);
   const where = done ? (to >= STAGES.length ? 'FINISHED' : `through stage ${to}`) : `stuck in stage ${lastSt.n} ${lastSt.name} at u=${(best - lastSt.s0).toFixed(1)} m`;
-  console.log(`${id.padEnd(5)} ${where}  (${el.toFixed(0)} s${flips ? `, ${flips} flip resets` : ''})`);
+  console.log(`${id.padEnd(5)} ${where}  (${el.toFixed(0)} s${flips ? `, ${flips} flip resets` : ''}${tries ? `, ${tries} back-ups` : ''})`);
   console.log('      per stage: ' + STAGES.slice(from - 1, Math.max(reached, from)).map((st) => `${st.n}:${times[st.n - 1] == null ? 'stuck' : times[st.n - 1].toFixed(0) + 's'}`).join(' '));
   summary.push({ id, reached: done && to >= STAGES.length ? STAGES.length : lastSt.n, done, flips });
   car.destroy();

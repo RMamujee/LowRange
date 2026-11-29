@@ -185,13 +185,14 @@ if (LEDGE) {
 }
 let slopeCase = null;
 {
-  // C2: held on a slope by the braked line: find a stretch of Ridge Road at 9-13% grade
+  // C2: held on a slope by the braked line: find a stretch of Ridge Road at 11-13% grade (steep enough
+  // that the truck rolls back onto the line: at 9% the tyres' static hold keeps it parked on its own)
   const R0 = ROADS[0];
   let sBest = null;
   for (let s = 30; s < R0.length - 30 && sBest === null; s += 1) {
     const a = pathPoint(R0, s), b = pathPoint(R0, s + 10), g = (heightAt(b.x, b.z) - heightAt(a.x, a.z)) / 10;
     const c = pathPoint(R0, s + 20), g2 = (heightAt(c.x, c.z) - heightAt(b.x, b.z)) / 10;
-    if (g > 0.09 && g2 > 0.07) sBest = s;
+    if (g > 0.11 && g2 > 0.1) sBest = s;
   }
   check(sBest !== null, `a slope on Ridge Road to park on (s=${sBest})`);
   if (sBest !== null) {

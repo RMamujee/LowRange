@@ -1,7 +1,8 @@
 // Top-down previews of the rated crawls: hill-shaded height, the path cells, and every rock coloured
 // by how far it stands above the ground (embedded relief grey, under 0.3 m yellow, 0.3-0.5 m orange,
 // 0.5-0.7 m red, taller dark red), ledges outlined; marked lines drawn on top (easy green, hard
-// blue, extreme magenta) where the map publishes them (trail.lines). No dependencies (own PNG writer).
+// blue, extreme magenta) where the map publishes them (trail.lines), the unmarked clear ways through a
+// trail's boulder fields in cyan (trail.ways). No dependencies (own PNG writer).
 // usage: MAP=park|crawl node test/trailmap.mjs <outdir> [prefix] [pxPerMetre=4] [whole]
 //   one PNG per trail (park) or per Gauntlet stage group and side course (crawl); `whole` adds the map
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -89,7 +90,12 @@ const lineOverlays = (P) => [[P.pts.map((p) => [p.x, p.z]), [250, 250, 250]], ..
   const pl = [];
   for (let s = 0; s <= P.length; s += 1) { const lat = latOf(ctl, s), p = pathPoint(P, s); pl.push([p.x - p.tz * lat, p.z + p.tx * lat]); }
   return [pl, LINE_COL[k] || [255, 255, 255]];
-})];
+}), ...(P.ways && P.wayAt ? P.ways.map((_, k) => {
+  // the clear ways through a trail's boulder fields (all at its rating, not marked in game): cyan
+  const pl = [];
+  for (let s = 0; s <= P.length; s += 1) { const lat = P.wayAt(k, s), p = pathPoint(P, s); pl.push([p.x - p.tz * lat, p.z + p.tx * lat]); }
+  return [pl, [40, 200, 220]];
+}) : [])];
 function latOf(ctl, s) { if (s <= ctl[0][0]) return ctl[0][1]; for (let i = 1; i < ctl.length; i++) if (s <= ctl[i][0]) { const t = (s - ctl[i - 1][0]) / (ctl[i][0] - ctl[i - 1][0]); return ctl[i - 1][1] + (ctl[i][1] - ctl[i - 1][1]) * (t * t * (3 - 2 * t)); } return ctl.at(-1)[1]; }
 const boxOf = (pts, m) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); } return [x0 - m, z0 - m, x1 + m, z1 + m].map((v) => Math.max(-SIZE / 2, Math.min(SIZE / 2, v))); };
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

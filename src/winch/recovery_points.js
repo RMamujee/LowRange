@@ -109,13 +109,19 @@ function halfWidthAt(p, s) {
   const f = (s - P[lo].s) / Math.max(1e-6, P[hi].s - P[lo].s);
   return (P[lo].w + (P[hi].w - P[lo].w) * f) / 2;
 }
-// The lines a truck may be on along a path: a wide corridor's marked lines (easy / hard / extreme:
-// p.lineAt(name, s), lateral offset from the centreline), each line that strays more than half a
-// metre from the others; else just the centreline.
+// The lines a truck may be on along a path: a wide corridor's lines (p.lines { name: [[s, lat], ...] },
+// p.lineAt(name, s), lateral offset from the centreline: The Gauntlet's lanes, the island's and the
+// desert's marked lines), or the Trail Park's clear ways through its boulder fields (p.ways,
+// p.wayAt(k, s)), each that strays more than half a metre from the others; else just the centreline.
 function pathLines(p) {
+  if (p.ways && typeof p.wayAt === 'function') {
+    const out = [{ name: '', lat: () => 0 }]; // (the centreline too: a truck may be anywhere across the corridor)
+    p.ways.forEach((_, k) => out.push({ name: `way ${k}`, arr: Array.from({ length: Math.ceil(p.length) + 1 }, (_, s) => [s, p.wayAt(k, s)]), lat: (s) => p.wayAt(k, s) }));
+    return out;
+  }
   if (!p.lines || typeof p.lineAt !== 'function') return [{ name: '', lat: () => 0 }];
   const out = [];
-  for (const name of ['easy', 'hard', 'extreme']) {
+  for (const name of Object.keys(p.lines)) {
     const L = p.lines[name]; if (!L) continue;
     if (out.some((o) => L.every(([, lat], i) => Math.abs(lat - o.arr[i][1]) < 0.5))) continue;
     out.push({ name, arr: L, lat: (s) => p.lineAt(name, s) });

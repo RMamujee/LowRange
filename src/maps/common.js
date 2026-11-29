@@ -229,6 +229,7 @@ export const GROUP_VEHICLE = (0x0002 << 16) | 0x0001; // vehicle parts only coll
 
 // Heightfield ground + convex rocks + tree trunks + box props (barriers, tyre walls).
 // props: [{ x, y, z, hx, hy, hz, rotY }] box centre and half extents.
+const ROCK_TILE = 24; // m: rock colliders are grouped per tile (buildTerrainPhysics)
 export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = []) {
   const { RES, SIZE, GRID } = grid;
   const ground = world.createCollider(
@@ -236,27 +237,31 @@ export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = [
       .setFriction(1.0).setCollisionGroups(GROUP_WORLD)
   );
   const rockHandles = new Set();
-  let shared = null; // embedded rocks (hundreds of small hulls) share one fixed body
+  // Rocks: thousands of fixed convex hulls. After every world.step Rapier's JS side walks EVERY collider
+  // handle (its ColliderSet bookkeeping), so their number costs time each step, not just the ones near
+  // a truck. So the rocks of each ROCK_TILE x ROCK_TILE m tile are ONE collider: a compound of their own
+  // convex hulls at their own poses (a tyre still meets exactly the hull it met before), grouped by kind
+  // so tools can tell them apart: ledge slabs, embedded relief, packed crawl-overs (r.over), the rest.
+  // All rocks and trunks hang off one fixed body (a fixed body never moves: where a collider hangs off
+  // it changes no contact). rockGroups: collider handle -> { kind, rocks } (tests read it).
+  // Tree trunks stay single cylinders (the crash model reads a trunk's radius off its shape).
+  const shared = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), body = () => shared;
+  const rockGroups = new Map(), tiles = new Map();
   for (const r of rocks) {
-    if (r.embed) {
-      const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(r.pts));
-      if (!desc) continue;
-      shared ||= world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-      desc.setTranslation(r.x, r.y, r.z).setRotation({ x: 0, y: Math.sin(r.rotY / 2), z: 0, w: Math.cos(r.rotY / 2) });
-      rockHandles.add(world.createCollider(desc.setFriction(1.0).setCollisionGroups(GROUP_WORLD), shared).handle);
-      continue;
-    }
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()
-      .setTranslation(r.x, r.y, r.z)
-      .setRotation({ x: 0, y: Math.sin(r.rotY / 2), z: 0, w: Math.cos(r.rotY / 2) }));
-    const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(r.pts));
-    if (!desc) continue;
-    const c = world.createCollider(desc.setFriction(1.0).setCollisionGroups(GROUP_WORLD), body);
+    const kind = r.ledge ? 'ledge' : r.embed ? 'embed' : r.over ? 'over' : 'rock';
+    const key = `${kind}:${Math.floor(r.x / ROCK_TILE)}:${Math.floor(r.z / ROCK_TILE)}`;
+    if (!tiles.has(key)) tiles.set(key, { kind, rocks: [] });
+    tiles.get(key).rocks.push(r);
+  }
+  for (const g of tiles.values()) {
+    const shapes = g.rocks.map((r) => new RAPIER.ConvexPolyhedron(new Float32Array(r.pts)));
+    const pos = g.rocks.map((r) => ({ x: r.x, y: r.y, z: r.z })), rot = g.rocks.map((r) => ({ x: 0, y: Math.sin(r.rotY / 2), z: 0, w: Math.cos(r.rotY / 2) }));
+    const c = world.createCollider(RAPIER.ColliderDesc.compound(shapes, pos, rot).setFriction(1.0).setCollisionGroups(GROUP_WORLD), shared);
     rockHandles.add(c.handle);
+    rockGroups.set(c.handle, g);
   }
   for (const t of trees) {
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.y + 1.5, t.z));
-    world.createCollider(RAPIER.ColliderDesc.cylinder(1.5, 0.22 * t.s).setFriction(0.8).setCollisionGroups(GROUP_WORLD), body);
+    world.createCollider(RAPIER.ColliderDesc.cylinder(1.5, 0.22 * t.s).setTranslation(t.x, t.y + 1.5, t.z).setFriction(0.8).setCollisionGroups(GROUP_WORLD), body());
   }
   for (const b of props) {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()
@@ -264,5 +269,5 @@ export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = [
       .setRotation({ x: 0, y: Math.sin(b.rotY / 2), z: 0, w: Math.cos(b.rotY / 2) }));
     world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setFriction(0.5).setRestitution(0.2).setCollisionGroups(GROUP_WORLD), body);
   }
-  return { ground, rockHandles };
+  return { ground, rockHandles, rockGroups };
 }

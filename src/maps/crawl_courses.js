@@ -2,14 +2,17 @@
 // (src/maps/crawl.js), each with its own start and finish gates, numbered sections, a graded
 // access track from the trailhead / summit / bypass, and its own bests per rig.
 //
-//   Broken Slab   (blue)    a wide, broken slab face north of the summit: pick your line, from
-//                           low ledges on the left to tall ones and boulders on the right
-//   Camber Ridge  (black)   an off-camber traverse south of the trailhead that leans from 6 to
-//                           30 degrees, with a rock rib to straddle, cross-axle holes and kickers
-//                           under the uphill wheels (tuned against test/tipangle.mjs)
+//   Broken Slab   (blue)    a wide, broken slab face north of the summit: ledge bands of 0.32-0.4 m
+//                           across all of it, cracks and boulders; pick your way
+//   Camber Ridge  (black)   an off-camber traverse south of the trailhead that leans from 10 to
+//                           28 degrees, with a rock rib to straddle, cross-axle holes and kickers
+//                           under the uphill wheels on every lane (tuned against test/tipangle.mjs)
 //   Cobble Gully  (dblack)  a boulder-choked gully east of the summit: drop in, crawl down a
 //                           cobble run and a steep chute on engine braking, cross a creek bed of
-//                           packed boulders, climb out over boulder steps
+//                           packed boulders, climb out over boulder steps; big cobbles everywhere
+// Ratings shifted up one (user brief after playtesting): each course is as hard as the next rating up
+// used to be, on every lane (the lanes are ways side by side, not an easier line and a harder one), and
+// each course carries one rating (its markers, gates, map, spawn list); a section's own is `level`.
 //
 // Everything here is applied AFTER The Gauntlet is baked and never touches it: the course ground
 // is sculpted into the finished heightfield with a guard band round every Gauntlet path cell
@@ -48,31 +51,32 @@ const tanD = (d) => Math.tan((d * Math.PI) / 180);
 export const COURSE_DEFS = [
   {
     id: 'slab', name: 'Broken Slab', diff: 'blue', unit: 'Section',
-    blurb: 'A wide, broken slab face. Pick your line: low ledges on the left, tall ones and boulders on the right.',
+    blurb: 'A wide, broken slab face: ledge bands across all of it, cracks and boulders. Pick your way.',
     start: { x: -16, z: -158, deg: 180 }, h0: 41,
     sections: [
       { name: 'The Toe', diff: 'blue', blurb: 'Swing round onto the foot of the face.',
         path: [['s', 9], ['a', 90, 9], ['s', 8]], width: 8, grades: [[0, 0], [9, -0.1], [19, 0]], rough: 0.03, mat: 'rock',
-        lumps: 0.05, embed: { every: 2.2, size: [0.35, 0.8], proud: [0.06, 0.12] } },
-      { name: 'The Face', diff: 'blue', blurb: 'Ledges, cracks and boulders. Easy on the left, hard on the right: pick a line and stay off the boulders.',
+        lumps: 0.07, embed: { every: 1.3, size: [0.4, 0.9], proud: [0.1, 0.2] } },
+      { name: 'The Face', diff: 'blue', blurb: 'Ledges, cracks and boulders across the whole face: pick a way and stay off the tall boulders.',
         path: [['s', 64]], widths: [[0, 8], [10, 22], [55, 22], [64, 9]], rough: 0.03, mat: 'rock',
         grades: [[0, 0.02], [7, 0.17], [12, 0.26], [19, 0.32], [48, 0.32], [53, 0.18], [57, 0.02]],
         lumps: 0.08,
         // ledge bands across the face: [lat0, lat1, rise] (lat + = right of travel)
         ledges: { at: [15, 21.5, 28, 34.5, 41, 47.5], segs: [
-          [[-10.5, -5.2, 0.2], [-4.8, 1.2, 0.32], [1.6, 7.4, 0.42]],
-          [[-10.5, -5.2, 0.22], [-4.8, 1.2, 0.38], [1.6, 7.4, 0.46]],
-          [[-10.5, -5.2, 0.25], [-4.8, 1.2, 0.42], [1.6, 7.4, 0.5]],
-          [[-10.5, -5.2, 0.22], [-4.8, 1.2, 0.36], [1.6, 7.4, 0.46]],
-          [[-10.5, -5.2, 0.28], [-4.8, 1.2, 0.45], [1.6, 7.4, 0.52]],
-          [[-10.5, -5.2, 0.25], [-4.8, 1.2, 0.4], [1.6, 7.4, 0.48]],
+          // (ratings shifted up one: every segment at the old black's step, 0.32-0.4 m, no low lane)
+          [[-10.5, -5.2, 0.32], [-4.8, 1.2, 0.34], [1.6, 7.4, 0.36]],
+          [[-10.5, -5.2, 0.34], [-4.8, 1.2, 0.36], [1.6, 7.4, 0.38]],
+          [[-10.5, -5.2, 0.36], [-4.8, 1.2, 0.32], [1.6, 7.4, 0.4]],
+          [[-10.5, -5.2, 0.33], [-4.8, 1.2, 0.38], [1.6, 7.4, 0.36]],
+          [[-10.5, -5.2, 0.38], [-4.8, 1.2, 0.36], [1.6, 7.4, 0.4]],
+          [[-10.5, -5.2, 0.35], [-4.8, 1.2, 0.38], [1.6, 7.4, 0.38]],
         ] },
-        lines: [[-7.8, 'EASY'], [-1.8, 'HARD'], [4.5, 'EXTREME']],
+        lines: [[-7.8, 'LEFT'], [-1.8, 'MIDDLE'], [4.5, 'RIGHT']],
         cracks: { at: [18.3, 37.8], angle: 28, depth: 0.22, w: 0.9 },
         // tall boulders keep off the three lines (lat, half width); low ones may sit anywhere
-        boulders: { from: 9, to: 56, every: 1.7, size: [0.55, 1.5], top: [0.3, 0.85], lanes: [[-7.8, 1.5], [-1.8, 1.3], [4.5, 1.15]], low: 0.3 },
+        boulders: { from: 9, to: 56, every: 1.2, size: [0.55, 1.5], top: [0.3, 0.9], lanes: [[-7.8, 1.35], [-1.8, 1.3], [4.5, 1.25]], low: 0.36 },
         pile: { from: 12, to: 52, lat: [7.9, 10.4], every: 2.1, size: [1.0, 1.9], top: [0.6, 1.1] },
-        embed: { every: 0.9, size: [0.35, 0.9], proud: [0.07, 0.16] } },
+        embed: { every: 0.75, size: [0.4, 1.0], proud: [0.1, 0.22] } },
       { name: 'Top', diff: 'green', blurb: 'The top of the slab.', finish: true,
         path: [['s', 15]], width: 9, grades: [[0, 0.02]], rough: 0.02, mat: 'gravel', lumps: 0.03 },
     ],
@@ -85,28 +89,28 @@ export const COURSE_DEFS = [
   },
   {
     id: 'camber', name: 'Camber Ridge', diff: 'black', unit: 'Section',
-    blurb: 'An off-camber traverse that leans further and further. Three lines: the low one leans least. Slow, and keep the low side low.',
+    blurb: 'An off-camber traverse that leans further and further, with kickers and holes on every line. Slow, and keep the low side low.',
     start: { x: -108, z: 155, deg: 0 }, h0: 5,
     blend: 6, // (a shorter blend into the hillside than the others: the bypass runs 25 m north)
-    // lanes: easy on the low (left) side, where the hill leans least, extreme high on the right with
-    // the most lean and the kickers; per lane camber { deg: { lane: [from, to] } }
+    // lanes: three ways side by side across the hillside (left = the low side), all at the course's
+    // rating: they lean within a few degrees of each other; per lane camber { deg: { lane: [from, to] } }
     sections: [
-      { name: 'Lean-in', diff: 'blue', blurb: 'The hill starts to lean: 4 degrees on the low line, 22 up on the high one.',
+      { name: 'Lean-in', diff: 'blue', blurb: 'The hill starts to lean: 10 degrees, then 20, kickers under the high wheels.',
         path: [['s', 56]], widths: [[0, 7], [6, 7], [11, 13], [47, 13], [52, 7]], grades: [[0, 0], [8, 0.03], [48, 0.0]], rough: 0.03, mat: 'rock',
-        lanes: [['easy', -4.2], ['hard', 0], ['extreme', 4.2]],
-        camber: { deg: { easy: [4, 10], hard: [6, 18], extreme: [10, 22] }, in: 3, full: 44, out: BENCH_OUT }, lumps: 0.05,
-        kickers: { from: 13, to: 46, every: 6.5, top: [0.16, 0.22], lanes: ['hard', 'extreme'] }, embed: { every: 2.4, size: [0.35, 0.8], proud: [0.06, 0.12] } },
-      { name: 'Rib Walk', diff: 'black', blurb: 'Straddle the rib on a 20 degree lean, or take the low bench at 12; holes drop one wheel at a time.',
+        lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]],
+        camber: { deg: { left: [10, 17], mid: [11, 19], right: [12, 21] }, in: 3, full: 44, out: BENCH_OUT }, lumps: 0.07,
+        kickers: { from: 13, to: 46, every: 5.5, top: [0.2, 0.26], lanes: ['left', 'mid', 'right'] }, embed: { every: 1.6, size: [0.4, 0.9], proud: [0.08, 0.16] } },
+      { name: 'Rib Walk', diff: 'black', blurb: 'A 20 degree lean: straddle the rib in the middle, or take the holes either side that drop one wheel at a time.',
         path: [['s', 20], ['a', -10, 80], ['s', 26]], widths: [[0, 7], [6, 7], [11, 13], [51, 13], [56, 7]], grades: [[0, 0.02], [52, 0.0]], rough: 0.03, mat: 'rock',
-        lanes: [['easy', -4.2], ['hard', 0], ['extreme', 4.2]],
-        camber: { deg: { easy: [11, 13], hard: [19, 21], extreme: [23, 25] }, in: 3, full: 14, out: BENCH_OUT }, lumps: 0.06,
-        ribs: { from: 10, to: 50, len: 2.9, gap: 0.9, top: 0.14, w: 0.6, lane: 'hard' },
-        axleHoles: { from: 11, to: 49, every: 4.6, depth: 0.3, r: 1.05, lat: 0.85, lanes: ['hard', 'extreme'] } },
-      { name: 'Knife Edge', diff: 'black', blurb: 'The lean peaks near 30 degrees up high with rocks under the high side; the low line holds at 20. Creep.',
+        lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]],
+        camber: { deg: { left: [18, 20], mid: [19, 21], right: [21, 23] }, in: 3, full: 14, out: BENCH_OUT }, lumps: 0.06,
+        ribs: { from: 10, to: 50, len: 2.9, gap: 0.9, top: 0.14, w: 0.6, lane: 'mid' },
+        axleHoles: { from: 11, to: 49, every: 4.6, depth: 0.3, r: 1.05, lat: 0.85, lanes: ['left', 'right'] } }, // (the mid lane has the rib)
+      { name: 'Knife Edge', diff: 'black', blurb: 'The lean peaks near 28 degrees with rocks under the high side on every line. Creep.',
         path: [['s', 18], ['a', 18, 70], ['s', 26]], widths: [[0, 7], [6, 7], [11, 13], [57, 13], [62, 7]], grades: [[0, 0.0], [24, 0.03], [56, 0.0]], rough: 0.03, mat: 'rock',
-        lanes: [['easy', -4.2], ['hard', 0], ['extreme', 4.2]],
-        camber: { deg: { easy: [16, 20], hard: [23, 28], extreme: [26, 30] }, in: 3, full: 38, out: BENCH_OUT }, lumps: 0.05,
-        kickers: { from: 11, to: 56, every: 5.5, top: [0.22, 0.3], lat: [0.85, -0.85], lanes: ['hard', 'extreme'] } },
+        lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]],
+        camber: { deg: { left: [22, 25], mid: [23, 27], right: [24, 28] }, in: 3, full: 38, out: BENCH_OUT }, lumps: 0.06,
+        kickers: { from: 11, to: 56, every: 5.0, top: [0.24, 0.3], lat: [0.85, -0.85], lanes: ['left', 'mid', 'right'] } },
       { name: 'Finish', diff: 'green', blurb: 'Level ground again.', finish: true,
         path: [['s', 16]], width: 7, grades: [[0, 0]], rough: 0.02, mat: 'gravel', lumps: 0.03 },
     ],
@@ -117,35 +121,35 @@ export const COURSE_DEFS = [
   },
   {
     id: 'gully', name: 'Cobble Gully', diff: 'dblack', unit: 'Section',
-    blurb: 'Down a gully full of boulders on engine braking, across a creek bed of cobbles, and out again. Smaller cobbles on the left, the biggest on the right.',
+    blurb: 'Down a gully full of boulders on engine braking, across a creek bed of cobbles, and out again. Big, tightly packed cobbles all the way across.',
     start: { x: 28, z: -54, deg: -22 }, h0: 54,
     // lanes: per lane cobble size and how tightly they pack (cobbles { lanes: { lane: { top, size, fill } } })
     sections: [
       { name: 'Drop-in', diff: 'black', blurb: 'Over the lip and down a 35% boulder slope. First gear low range, off the brakes.',
         path: [['s', 40]], widths: [[0, 7], [6, 7], [11, 12], [31, 12], [35, 7]], grades: [[0, 0], [8, -0.35], [27, -0.04], [29, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 1.0 }, lumps: 0.06, lanes: [['easy', -3.8], ['hard', 0], ['extreme', 3.8]],
+        gully: { wall: 1.0 }, lumps: 0.06, lanes: [['left', -3.8], ['mid', 0], ['right', 3.8]],
         cobbles: { from: 11, to: 27, dx: 1.25, dz: 1.5, size: [0.65, 1.05], top: [0.24, 0.4], fill: 0.62,
-          lanes: { easy: { top: [0.18, 0.28], size: [0.55, 0.85], fill: 0.45 }, extreme: { top: [0.38, 0.52], size: [0.8, 1.2], fill: 0.78 } } }, walls: { every: 3.2, size: [1.2, 2.0] } },
+          lanes: { left: { top: [0.34, 0.46], size: [0.7, 1.1], fill: 0.72 }, mid: { top: [0.36, 0.5], size: [0.75, 1.15], fill: 0.75 }, right: { top: [0.4, 0.54], size: [0.8, 1.2], fill: 0.8 } } }, walls: { every: 3.2, size: [1.2, 2.0] } },
       { name: 'Cobble Run', diff: 'black', blurb: 'A long run of rounded boulders. Put the tyres on top of them.',
         path: [['s', 12], ['a', 60, 32]], widths: [[0, 7], [6, 7], [11, 12.5], [37, 12.5], [41, 7]], grades: [[0, 0], [7, -0.2], [35, -0.03], [37, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 1.4 }, lumps: 0.06, lanes: [['easy', -4], ['hard', 0], ['extreme', 4]],
+        gully: { wall: 1.4 }, lumps: 0.06, lanes: [['left', -4], ['mid', 0], ['right', 4]],
         cobbles: { from: 11, to: 35, dx: 1.2, dz: 1.35, size: [0.7, 1.15], top: [0.3, 0.48], fill: 0.75,
-          lanes: { easy: { top: [0.2, 0.32], size: [0.6, 0.9], fill: 0.5 }, extreme: { top: [0.42, 0.56], size: [0.85, 1.25], fill: 0.85 } } }, walls: { every: 3, size: [1.3, 2.2] } },
+          lanes: { left: { top: [0.38, 0.5], size: [0.75, 1.15], fill: 0.78 }, mid: { top: [0.4, 0.52], size: [0.8, 1.2], fill: 0.8 }, right: { top: [0.44, 0.56], size: [0.85, 1.25], fill: 0.85 } } }, walls: { every: 3, size: [1.3, 2.2] } },
       { name: 'The Chute', diff: 'dblack', blurb: 'Steep and narrow, big boulders all the way down. Creep it.',
         path: [['s', 38]], widths: [[0, 7], [6, 7], [11, 11.5], [29, 11.5], [33, 7]], grades: [[0, 0], [8, -0.42], [27, -0.04], [29, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 2.2 }, lumps: 0.05, lanes: [['easy', -3.7], ['hard', 0], ['extreme', 3.7]],
+        gully: { wall: 2.2 }, lumps: 0.05, lanes: [['left', -3.7], ['mid', 0], ['right', 3.7]],
         cobbles: { from: 11, to: 28, dx: 1.35, dz: 1.55, size: [0.9, 1.4], top: [0.38, 0.58], fill: 0.72,
-          lanes: { easy: { top: [0.26, 0.38], size: [0.7, 1.0], fill: 0.55 }, extreme: { top: [0.5, 0.62], size: [1.0, 1.45], fill: 0.82 } } }, walls: { every: 2.6, size: [1.5, 2.4] } },
+          lanes: { left: { top: [0.42, 0.54], size: [0.85, 1.25], fill: 0.75 }, mid: { top: [0.44, 0.56], size: [0.9, 1.3], fill: 0.76 }, right: { top: [0.48, 0.6], size: [1.0, 1.4], fill: 0.8 } } }, walls: { every: 2.6, size: [1.5, 2.4] } },
       { name: 'Creek Bed', diff: 'black', blurb: 'A dry creek bed packed with boulders. No dirt to drive on.',
         path: [['s', 8], ['a', 90, 26], ['s', 12]], widths: [[0, 7], [6, 7], [11, 13], [58, 13], [62, 7]], grades: [[0, 0], [7, -0.12], [56, -0.03], [58, 0]], rough: 0.04, mat: 'gravel',
-        gully: { wall: 1.6 }, lumps: 0.1, holes: [3, 0.45, 0.22, 0.9], lanes: [['easy', -4.2], ['hard', 0], ['extreme', 4.2]],
+        gully: { wall: 1.6 }, lumps: 0.1, holes: [3, 0.45, 0.22, 0.9], lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]],
         cobbles: { from: 11, to: 57, dx: 1.15, dz: 1.3, size: [0.65, 1.15], top: [0.32, 0.52], fill: 0.8,
-          lanes: { easy: { top: [0.22, 0.34], size: [0.55, 0.9], fill: 0.55 }, extreme: { top: [0.45, 0.6], size: [0.85, 1.25], fill: 0.88 } } }, walls: { every: 3, size: [1.2, 2.2] } },
+          lanes: { left: { top: [0.38, 0.5], size: [0.7, 1.1], fill: 0.8 }, mid: { top: [0.4, 0.52], size: [0.75, 1.15], fill: 0.82 }, right: { top: [0.44, 0.58], size: [0.85, 1.25], fill: 0.86 } } }, walls: { every: 3, size: [1.2, 2.2] } },
       { name: 'Climb-out', diff: 'black', blurb: 'Back up over boulder steps at 30%.',
         path: [['s', 10], ['a', 20, 34], ['s', 12]], widths: [[0, 7], [6, 7], [11, 12], [30, 12], [34, 7]], grades: [[0, 0], [7, 0.3], [30, 0.03], [33, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 1.0 }, lumps: 0.05, lanes: [['easy', -3.8], ['hard', 0], ['extreme', 3.8]],
+        gully: { wall: 1.0 }, lumps: 0.05, lanes: [['left', -3.8], ['mid', 0], ['right', 3.8]],
         cobbles: { from: 11, to: 30, dx: 1.3, dz: 1.5, size: [0.9, 1.4], top: [0.44, 0.62], fill: 0.7,
-          lanes: { easy: { top: [0.26, 0.38], size: [0.7, 1.0], fill: 0.5 }, extreme: { top: [0.52, 0.64], size: [1.0, 1.45], fill: 0.8 } } }, walls: { every: 3.4, size: [1.1, 1.8] } },
+          lanes: { left: { top: [0.44, 0.54], size: [0.85, 1.25], fill: 0.7 }, mid: { top: [0.46, 0.56], size: [0.9, 1.3], fill: 0.72 }, right: { top: [0.48, 0.6], size: [1.0, 1.4], fill: 0.75 } } }, walls: { every: 3.4, size: [1.1, 1.8] } },
       { name: 'Finish', diff: 'green', blurb: 'Out of the gully.', finish: true,
         path: [['s', 16]], width: 7, grades: [[0, 0]], rough: 0.02, mat: 'gravel', lumps: 0.03 },
     ],
@@ -174,14 +178,15 @@ function buildPath(def) {
       }
     }
     const maxW = sec.widths ? Math.max(...sec.widths.map((q) => q[1])) : sec.width;
-    const st = { ...sec, width: maxW, n: stages.length + 1, s0, s1: s, len: s - s0, gateS: s0 + 3 };
+    // one rating per course (its gates, markers, map, spawn list); a section keeps its own as `level`
+    const st = { ...sec, level: sec.diff, diff: def.diff, width: maxW, n: stages.length + 1, s0, s1: s, len: s - s0, gateS: s0 + 3 };
     // lanes (as on The Gauntlet's wide stages): bands split at the midpoints between the lines, open
     // between the benches, closed back to the centre line at the gates
     const L = [...(sec.lanes || [])].sort((a, b) => a[1] - b[1]);
     st.bands = L.map(([name, lat], k) => ({ name, lat, lo: k ? (L[k - 1][1] + lat) / 2 : -Infinity, hi: k < L.length - 1 ? (L[k + 1][1] + lat) / 2 : Infinity }));
     st.lane = (nm) => st.bands.find((b) => b.name === nm) || null;
     st.open = (u) => (st.bands.length ? smooth(BENCH_IN + 1, BENCH_IN + 6, u) * smooth(st.len - BENCH_OUT - 1, st.len - BENCH_OUT - 5, u) : 0);
-    st.lineLat = (nm, u) => { const b = st.lane(nm) || (nm === 'extreme' && st.lane('hard')) || st.lane('easy'); return b ? b.lat * st.open(u) : 0; };
+    st.lineLat = (nm, u) => { const b = st.lane(nm) || (nm === 'right' && st.lane('mid')) || st.lane('left'); return b ? b.lat * st.open(u) : 0; };
     stages.push(st);
   }
   const len = s;
@@ -206,13 +211,17 @@ function buildPath(def) {
     pts[i].h = h; pts[i].w = wa / wn;
   }
   const C = { id: def.id, name: def.name, diff: def.diff, blurb: def.blurb, unit: def.unit, kind: 'course', pts, length: len, width: Math.max(...stages.map((q) => q.width)), shoulder: SKIRT, stages, stageAt, oneWay: true, blend: def.blend };
-  // marked lines where sections have lanes ([[s, lat], ...] every metre; easy = the rated route)
+  // the lanes' lines where sections have lanes ([[s, lat], ...] every metre; left / mid / right, all at
+  // the course's rating, not marked in game)
   if (stages.some((q) => q.bands.length)) {
     C.lines = {};
-    for (const nm of ['easy', 'hard', 'extreme']) { const out = []; for (let q = 0; q <= len + 1e-6; q += 1) { const st = stageAt(q); out.push([q, st.lineLat(nm, q - st.s0)]); } C.lines[nm] = out; }
-    C.lineAt = (nm, q) => { const L = C.lines[nm] || C.lines.easy, f = clamp(q, 0, L.length - 1), i = Math.min(L.length - 2, Math.floor(f)); return lerp(L[i][1], L[i + 1][1], f - i); };
+    for (const nm of ['left', 'mid', 'right']) { const out = []; for (let q = 0; q <= len + 1e-6; q += 1) { const st = stageAt(q); out.push([q, st.lineLat(nm, q - st.s0)]); } C.lines[nm] = out; }
+    C.lineAt = (nm, q) => { const L = C.lines[nm] || C.lines.left, f = clamp(q, 0, L.length - 1), i = Math.min(L.length - 2, Math.floor(f)); return lerp(L[i][1], L[i + 1][1], f - i); };
   }
   stages.forEach((st) => { const p = pathPoint(C, st.gateS); st.gate = { x: p.x, z: p.z, h: p.h, tx: p.tx, tz: p.tz }; st.course = def.id; });
+  // where a run starts: on the level bench just inside the course's mouth, before the start gate (s = 3),
+  // facing in (yaw as the vehicles use it)
+  { const p = pathPoint(C, 0.5); C.start = { s: 0.5, x: p.x, z: p.z, yaw: Math.atan2(-p.tx, -p.tz) }; }
   return C;
 }
 
@@ -601,8 +610,8 @@ export function courseRocks(courses, heightAt) {
           const s = st.s0 + u, hw = widthAt(C, s) / 2, row = Math.round(u / c.dz);
           for (let lat = -hw + 0.5 + (row % 2) * c.dx * 0.5; lat < hw - 0.4; lat += c.dx) {
             // (where the section has lanes: that lane's cobble size, height and packing)
-            // (before the lanes have opened, across the whole width: the easy lane's)
-            const b = !st.bands.length ? null : st.open(u) > 0.5 ? st.bands.find((bb) => lat >= bb.lo * st.open(u) && lat < bb.hi * st.open(u)) : st.lane('easy');
+            // (before the lanes have opened, across the whole width: the left lane's)
+            const b = !st.bands.length ? null : st.open(u) > 0.5 ? st.bands.find((bb) => lat >= bb.lo * st.open(u) && lat < bb.hi * st.open(u)) : st.lane('left');
             const cl = { ...c, ...(b && c.lanes?.[b.name]) };
             if (R() > cl.fill) continue;
             const q = at(s + (R() - 0.5) * c.dz * 0.4, lat + (R() - 0.5) * c.dx * 0.35);

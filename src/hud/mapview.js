@@ -104,22 +104,17 @@ function bakeBase(ppm, trees) {
     const w = t.corridor ? (p) => Math.max(2, Math.min(p.w ?? t.width, 20) * ppm * 0.55) : Math.max(2, (t.width || 5) * ppm * 0.55);
     const plus = (d) => (typeof w === 'function' ? (p) => w(p) + d : w + d);
     stamp(t, plus(4), P.ol); stamp(t, plus(2), P.cream);
-    // [crawl] a staged trail is stamped stage by stage in each stage's colour
-    if (t.stages) for (const st of t.stages) stamp({ pts: t.pts.filter((p) => p.s >= st.s0 - 0.5 && p.s <= st.s1 + 0.5) }, w, DIFF_CORE(st.diff));
-    else stamp(t, w, DIFF_CORE(t.diff));
-    // and its easy line, a pale thread through the wide parts
-    if (t.corridor && t.lineAt && ppm >= 1) {
-      const pts = [];
-      for (let s = 0; s <= t.length; s += 1) { const p = pathPoint(t, s), L = t.lineAt('easy', s); pts.push({ x: p.x - p.tz * L, z: p.z + p.tx * L }); }
-      stamp({ pts }, 1, P.cream);
-    }
+    // one rating per trail: a staged trail (The Gauntlet) is one colour end to end, and no line inside
+    // a corridor is picked out (every way through a trail is at its rating)
+    stamp(t, w, DIFF_CORE(t.diff));
   }
-  // [crawl] the Gauntlet's side courses, section by section, as wide as they really are (the slab face)
+  // [crawl] the Gauntlet's side courses, section by section, as wide as they really are (the slab
+  // face), in the course's one rating colour
   for (const C of COURSES) {
-    const secs = C.stages.map((st) => [{ pts: C.pts.filter((p) => p.s >= st.s0 - 0.5 && p.s <= st.s1 + 0.5) }, Math.max(2, Math.min(st.width, 12) * ppm * 0.55), st.diff]);
+    const secs = C.stages.map((st) => [{ pts: C.pts.filter((p) => p.s >= st.s0 - 0.5 && p.s <= st.s1 + 0.5) }, Math.max(2, Math.min(st.width, 12) * ppm * 0.55)]);
     for (const [q, w] of secs) stamp(q, w + 4, P.ol);
     for (const [q, w] of secs) stamp(q, w + 2, P.cream);
-    for (const [q, w, d] of secs) stamp(q, w, DIFF_CORE(d));
+    for (const [q, w] of secs) stamp(q, w, DIFF_CORE(C.diff));
   }
   return f.cv;
 }
@@ -230,9 +225,9 @@ function trailSymbols(g, V, inside, z, gap, R) {
       R?.add(x - Math.floor(w / 2), y - 4, w, 9);
     }
   };
-  const stageDiff = (stages, fallback) => (s) => (stages.find((q) => s >= q.s0 && s <= q.s1) || stages[stages.length - 1] || { diff: fallback }).diff;
-  for (const t of TRAILS) along(t, t.stages ? stageDiff(t.stages, t.diff) : () => t.diff);
-  for (const C of COURSES) along(C, stageDiff(C.stages, C.diff));
+  // (one rating per trail / course, end to end)
+  for (const t of TRAILS) along(t, () => t.diff);
+  for (const C of COURSES) along(C, () => C.diff);
 }
 
 // ------------------------------------------------------------------ minimap (player-centred, north up)
@@ -575,7 +570,7 @@ export class BigMap {
     const items = [];
     if (this.isRace) items.push(['gate', 'Checkpoint'], ['start', 'Start']);
     else {
-      const used = new Set([...TRAILS.flatMap((t) => (t.stages ? t.stages.map((q) => q.diff) : [t.diff])), ...COURSES.flatMap((C) => C.stages.map((q) => q.diff))]);
+      const used = new Set([...TRAILS.map((t) => t.diff), ...COURSES.map((C) => C.diff)]);
       for (const d of ['green', 'blue', 'black', 'dblack']) if (used.has(d)) items.push(['diff', DIFF[d]?.label || d, d]);
       const paved = ROADS.some((r) => r.surface === 'paved'), dirt = ROADS.some((r) => r.surface !== 'paved');
       if (paved) items.push(['paved', 'Paved']);
@@ -638,7 +633,9 @@ export class BigMap {
       const sp = this.spawns[r.i], sel = r.i === this.sel, hov = r.i === this.rowHover;
       if (sel || hov) rect(g, sx0 + 2, ry - 1, sw - 7, ROW, sel ? P.paperShade : '#f0dcaa');
       if (sel) rect(g, sx0 + 2, ry - 1, 2, ROW, P.red);
-      if (sp.kind === 'stage' || sp.kind === 'summit' || sp.kind === 'trail' || sp.kind === 'course') diffSym(g, sp.diff, sx0 + (sp.diff === 'dblack' ? 11 : 9), ry + 3);
+      // (a Gauntlet stage or its summit carries the Gauntlet's one rating, a course point its course's)
+      const sd = sp.kind === 'stage' || sp.kind === 'summit' ? (TRAILS[0]?.diff ?? sp.diff) : sp.kind === 'course' ? (COURSES.find((C) => C.id === sp.course)?.diff ?? sp.diff) : sp.diff;
+      if (sp.kind === 'stage' || sp.kind === 'summit' || sp.kind === 'trail' || sp.kind === 'course') diffSym(g, sd, sx0 + (sd === 'dblack' ? 11 : 9), ry + 3);
       else if (sp.kind === 'checkpoint') gateBox(g, sx0 + 9, ry + 3, String(sp.cp), P.paper);
       else spawnIcon(g, sx0 + 6, ry, sel);
       const last = sp.id === this.lastId && !sp.default, tag = sp.tag ? sentence(sp.tag) : last ? 'Last' : '';

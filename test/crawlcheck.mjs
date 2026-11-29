@@ -23,12 +23,11 @@ const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 const rocks = generateRocks();
 const terrain = buildTerrainPhysics(RAPIER, world, rocks, generateTrees());
 world.step();
+// the rock colliders by kind (src/maps/common.js groups rocks per tile and kind: terrain.rockGroups):
+// ledge slabs, and, for the clear-way check, the packed crawl-over boulders of a garden lane (r.over)
+// and the embedded relief (under 0.32 m proud of whatever it sits on: a step slab's top too), driven on
 const ledgeHandles = new Set();
-{
-  const key = (x, y, z) => `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
-  const ledges = new Set(rocks.filter((r) => r.ledge).map((r) => key(r.x, r.y, r.z)));
-  world.forEachCollider((c) => { const p = c.parent()?.translation(); if (p && terrain.rockHandles.has(c.handle) && ledges.has(key(p.x, p.y, p.z))) ledgeHandles.add(c.handle); });
-}
+for (const [h, g] of terrain.rockGroups) if (g.kind === 'ledge' || g.kind === 'over' || g.kind === 'embed') ledgeHandles.add(h);
 const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 const surf = (x, z, noLedges = false) => {
   const g = heightAt(x, z);
@@ -47,8 +46,9 @@ for (const st of STAGES) {
   console.log(`${String(st.n).padStart(2)}  ${st.name.padEnd(20)} ${st.s0.toFixed(0).padStart(5)} ${st.len.toFixed(0).padStart(5)} ${climb.toFixed(1).padStart(6)}  ${(gmax * 100).toFixed(0)}% (${(Math.atan(gmax) * 57.3).toFixed(0)} deg)`);
 }
 
-// Wide stages carry one slab per lane (r.step.lane / lat): each is measured on its own line; the
-// climbing cap holds for the easy (rated) line, and no line is taller than any rig walks.
+// Wide stages carry one slab per lane (r.step.lane / lat): each is measured on its own line. Every
+// lane is a way through at the stage's rating (no easier lane round it), so the climbing cap holds
+// on every lane, and no line is taller than any rig walks.
 console.log('step-ups: stage@u lane  rise(design)  lip over tread: left/line/right  tread grade  cap');
 for (const r of rocks.filter((r) => r.step)) {
   const { stage, u, rise, grade, lane } = r.step, st = STAGES[stage - 1], lc = lane ? t.lineAt(lane, st.s0 + u) : 0;
@@ -57,13 +57,11 @@ for (const r of rocks.filter((r) => r.step)) {
     const [bx, bz] = at(s - 0.7, lat), [lx, lz] = at(s + 0.25, lat);
     return surf(lx, lz) - surf(bx, bz) - grade * 0.95;
   });
-  const cap = stepCap(grade), top = Math.max(...hs), rated = !lane || lane === 'easy';
-  const ok = !rated || Math.min(...hs) <= cap;
+  const cap = stepCap(grade), top = Math.max(...hs);
+  const ok = Math.min(...hs) <= cap;
   console.log(`  ${stage}@${u.toFixed(1).padStart(4)} ${(lane ?? '-').padEnd(7)} ${rise.toFixed(2)}  ${hs.map((h) => h.toFixed(2)).join('/')}  ${(grade * 100).toFixed(0).padStart(3)}%  ${cap.toFixed(2)}${ok ? '' : '  OVER'}`);
   if (!ok) bad(`stage ${stage} step at u=${u}: lowest lip ${Math.min(...hs).toFixed(2)} m > cap ${cap.toFixed(2)} m at ${(grade * 100).toFixed(0)}%`);
-  // (an optional extreme line may go past the staircase limit, up to the best single-ledge climb
-  // measured: the Cruiser's 0.75 m chamfered run-up, test/ledgeclimb.mjs)
-  const ceiling = lane === 'extreme' ? 0.75 : 0.68;
+  const ceiling = 0.68;
   if (top > ceiling) bad(`stage ${stage} step at u=${u}${lane ? ` (${lane})` : ''}: ${top.toFixed(2)} m is taller than any rig walks`);
 }
 for (const r of rocks.filter((r) => r.gate)) {
@@ -71,7 +69,7 @@ for (const r of rocks.filter((r) => r.gate)) {
   const hd = 1.7, g = (pathPoint(t, s + 1).h - pathPoint(t, s - 1).h) / 2;
   const hs = [lc - 0.8, lc, lc + 0.8].map((lat) => { const [bx, bz] = at(s - hd - 1.2, lat), [lx, lz] = at(s - hd + 0.6, lat); return surf(lx, lz) - surf(bx, bz) - g * 1.8; });
   console.log(`  ledge ${stage}@${u} ${(lane ?? '-').padEnd(7)} ${top.toFixed(2)}  ${hs.map((h) => h.toFixed(2)).join('/')}  ${(g * 100).toFixed(0)}%`);
-  if ((!lane || lane === 'easy') && Math.min(...hs) > stepCap(g)) bad(`ledge ${stage}@${u} too tall on the easy line`);
+  if (Math.min(...hs) > stepCap(g)) bad(`ledge ${stage}@${u} (${lane ?? 'across'}) too tall to climb at ${(g * 100).toFixed(0)}%`);
   if (Math.max(...hs) > 0.75) bad(`ledge ${stage}@${u} (${lane}): ${Math.max(...hs).toFixed(2)} m is taller than any rig walks`);
 }
 // spacing: a step's slab ends before the next face (no overlapping lips)
@@ -94,18 +92,21 @@ for (const st of STAGES) {
     }
     if (bestRun < worst) { worst = bestRun; wAt = u; }
   }
-  // and near the easy (rated) line: the widest clear run within 3 m of it
-  let worstE = 99, eAt = 0;
-  for (let u = 7; u < st.len - 3; u += 1) {
-    const s = st.s0 + u, o = t.lineAt('easy', s);
-    let run = 0, bestRun = 0;
-    for (let lat = o - 3; lat <= o + 3; lat += 0.1) { const [x, z] = at(s, lat); const ok = surf(x, z, true) - heightAt(x, z) < 0.45; run = ok ? run + 0.1 : 0; bestRun = Math.max(bestRun, run); }
-    if (bestRun < worstE) { worstE = bestRun; eAt = u; }
-  }
+  // and by every lane's line (each is a way through at the rating): the widest clear run within 3 m
+  const byLane = (st.bands.length ? st.bands.map((b) => b.name) : ['left']).map((ln) => {
+    let worstE = 99, eAt = 0;
+    for (let u = 7; u < st.len - 3; u += 1) {
+      const s = st.s0 + u, o = t.lineAt(ln, s);
+      let run = 0, bestRun = 0;
+      for (let lat = o - 3; lat <= o + 3; lat += 0.1) { const [x, z] = at(s, lat); const ok = surf(x, z, true) - heightAt(x, z) < 0.45; run = ok ? run + 0.1 : 0; bestRun = Math.max(bestRun, run); }
+      if (bestRun < worstE) { worstE = bestRun; eAt = u; }
+    }
+    return { ln, worstE, eAt };
+  });
   const sq = st.squeezes ? ` (squeeze gaps ${JSON.stringify(st.squeezes.gap).replace(/"/g, '')} m)` : '';
-  console.log(`  ${String(st.n).padStart(2)} ${st.name.padEnd(20)} ${worst.toFixed(1)} m at u=${wAt}; by the easy line ${worstE.toFixed(1)} m at u=${eAt}${sq}`);
+  console.log(`  ${String(st.n).padStart(2)} ${st.name.padEnd(20)} ${worst.toFixed(1)} m at u=${wAt}; by each lane ${byLane.map((q) => `${q.ln} ${q.worstE.toFixed(1)} m at u=${q.eAt}`).join(', ')}${sq}`);
   if (worst < need) bad(`stage ${st.n}: clear lane only ${worst.toFixed(1)} m at u=${wAt}`);
-  if (worstE < need) bad(`stage ${st.n}: the easy line's clear lane only ${worstE.toFixed(1)} m at u=${eAt}`);
+  for (const q of byLane) if (q.worstE < need) bad(`stage ${st.n}: the ${q.ln} lane's clear way only ${q.worstE.toFixed(1)} m at u=${q.eAt}`);
 }
 
 // bypass track + spurs: grades

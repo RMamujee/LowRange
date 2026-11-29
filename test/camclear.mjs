@@ -18,7 +18,7 @@ const G = (x, z) => visualHeightAt(x, z);
 
 // a big tree with open ground around it (no other tree within 8 m, no rock within 6 m), on gentle ground
 const tree = trees.filter((t) => t.s > 1.2).find((t) => trees.every((u) => u === t || Math.hypot(u.x - t.x, u.z - t.z) > 8)
-  && Math.abs(G(t.x + 8, t.z) - G(t.x - 8, t.z)) < 1.5 && Math.abs(G(t.x, t.z + 8) - G(t.x, t.z - 8)) < 1.5
+  && Math.abs(G(t.x + 8, t.z) - G(t.x - 8, t.z)) < 0.8 && Math.abs(G(t.x, t.z + 8) - G(t.x, t.z - 8)) < 0.8 && [-18, -12, -6, 6, 12, 16].every((d) => Math.abs(G(t.x + d, t.z + 1.2) - G(t.x, t.z + 1.2)) < 1.6) // (the chase camera starts 17 m back: flat there too)
   && rocks.every((r) => Math.hypot(r.x - t.x, r.z - t.z) > 6));
 // a sign board on open ground away from everything, turned 40 degrees (a thin oriented box)
 const open = (x, z) => trees.every((u) => Math.hypot(u.x - x, u.z - z) > 15) && rocks.every((r) => Math.hypot(r.x - x, r.z - z) > 15) && Math.abs(G(x + 10, z) - G(x - 10, z)) < 1.2 && Math.abs(G(x, z + 10) - G(x, z - 10)) < 1.2;

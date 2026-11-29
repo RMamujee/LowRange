@@ -6,7 +6,7 @@
 // Line choice: tall boulders and the gully banks are avoided; the crawl-over rocks (cobbles,
 // kickers, the rib) are driven over or straddled, as a driver would. On the slab face, and on the
 // sections with lanes (Camber Ridge, Cobble Gully), the autopilot takes a named line
-// (LINE=easy|hard|extreme, default easy).
+// (LINE=left|mid|right, default left; all at the course's rating).
 // usage: node test/coursedrive.mjs <course=slab|camber|gully|all> [ids=lc70,taco,wrx] [fromSection=1] [stuckSecs=45]
 process.env.MAP = 'crawl';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -19,7 +19,7 @@ const H = 1 / 200;
 const which = process.argv[2] || 'all';
 const ids = (process.argv[3] || 'lc70,taco,wrx').split(',');
 const from = +(process.argv[4] || 1), stuckSecs = +(process.argv[5] || 45);
-const LINE = (process.env.LINE || 'easy').toUpperCase();
+const LINE = (({ easy: 'left', hard: 'mid', extreme: 'right' })[(process.env.LINE || 'left').toLowerCase()] ?? (process.env.LINE || 'left')).toUpperCase().replace(/^MID$/, 'MIDDLE');
 // pace (m/s, top of the speed window) by section difficulty; benches and finish brisker
 const PACE = { green: 2.2, blue: 1.5, black: 1.2, dblack: 1.0 };
 
@@ -38,7 +38,7 @@ function drive(C, id) {
     // sections with lanes (Camber Ridge, Cobble Gully): keep to the chosen lane's line, picking a way
     // round the boulders within 1.4 m of it
     const lanes = C.lineAt && st.bands?.length, L = lanes ? C.lineAt(ln, s) : 0;
-    if (st.ribs && (!lanes || (st.ribs.lane ?? 'hard') === ln)) return L; // straddle the spine
+    if (st.ribs && (!lanes || (st.ribs.lane ?? 'mid') === ln)) return L; // straddle the spine
     const want = lineOf(st);
     if (want !== null) return want * Math.min(1, smooth01((u - 3) / 9)) * Math.min(1, smooth01((st.len - u - 3) / 8)); // onto the line once the face widens
     const hw = C.pts[Math.min(C.pts.length - 1, Math.round(s / 0.5))].w / 2;
@@ -81,7 +81,7 @@ function drive(C, id) {
       let err = want - att.heading; err = Math.atan2(Math.sin(err), Math.cos(err));
       inp.steer = Math.max(-1, Math.min(1, err * 2.2));
       const sec = C.stageAt(s), u = s - sec.s0, onBench = u < 4 || u > sec.len - 4;
-      const v = car.speed(), hi = onBench && !sec.finish ? Math.min(1.6, PACE[sec.diff] * 1.3) : PACE[sec.diff], lo = hi * 0.4;
+      const pace = PACE[sec.level ?? sec.diff], v = car.speed(), hi = onBench && !sec.finish ? Math.min(1.6, pace * 1.3) : pace, lo = hi * 0.4; // (pace by the section's own step: `level`)
       const floor = Math.min(0.7, 0.05 + Math.max(0, Math.sin(att.pitch)) * 0.7);
       inp.throttle = v < 0 ? Math.min(1, inp.throttle + 0.05) : v < lo * 0.5 ? Math.min(1.0, inp.throttle + 0.02) : v < lo ? Math.min(0.75, inp.throttle + 0.02) : v > hi ? Math.max(floor, inp.throttle - 0.03) : inp.throttle;
       // downhill: off the throttle and on the brakes if it runs away (engine braking does the rest)
@@ -98,7 +98,7 @@ function drive(C, id) {
         world.contactPairsWith(col, (o) => world.contactPair(col, o, (m) => {
           let n = 0; for (let q = 0; q < m.numContacts(); q++) if (m.contactDist(q) < 0.02) n++;
           if (!n) return;
-          const tp = o.parent()?.translation(), r = terrain.rockHandles.has(o.handle) && tp ? rocks.find((rr) => Math.abs(rr.x - tp.x) < 1e-3 && Math.abs(rr.z - tp.z) < 1e-3) : null;
+          const g = terrain.rockGroups?.get(o.handle), r = g ? { rad: 0, ledge: g.kind === 'ledge', kind: g.kind } : null; // (rocks are grouped per tile: the group's kind)
           console.log(`  contact: ${nm}#${k} with ${r ? `rock top ${r.topH.toFixed(2)}${r.rib ? ' RIB' : r.cobble ? ' cobble' : r.kicker ? ' kicker' : r.cstep ? ' ledge' : r.embed ? ' embedded' : ''}` : o.handle === terrain.ground.handle ? 'ground' : 'other'} (${n} pts)`);
         }));
       }
