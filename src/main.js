@@ -310,7 +310,7 @@ function restartTrail() {
   if (isRace) { raceRestart(); return; }
   if (courses) { // [crawl] back to the gate of the stage / section you're in (the start before the second)
     const r = courses.restartPose(), c = r.course;
-    respawnFresh(r.x, r.z, r.yaw);
+    respawnFresh(r.x, r.z, r.yaw); settleAfterTeleport(); // parking brake on, no pedal held over, camera snapped (as Backspace)
     if (r.stage.n === 1) { game.active = null; c.view.resetAll(); }
     toast(r.stage.n === 1 ? `Back at the start of ${c.trail.name}, fully repaired` : `Back at ${c.unit.toLowerCase()} ${r.stage.n} · ${r.stage.name}, repaired.${r.joined ? '' : ' The run clock keeps going'}`, 2.5);
     return;
@@ -321,7 +321,7 @@ function restartTrail() {
     // on a trail: back to the start you entered from, repaired, timer restarted
     const t = TRAILS[on.trail];
     const p = trailStart(t); // [respawn] the same start pose Backspace uses
-    respawnFresh(p.x, p.z, p.yaw);
+    respawnFresh(p.x, p.z, p.yaw); settleAfterTeleport(); // and the same settled truck
     game.active = { trail: on.trail, from: on.from, t: 0 };
     plan.runStarted(on.trail); // [respawn]
     toast(`Back to the start of ${t.name}, fully repaired`, 2.5);
@@ -534,9 +534,11 @@ const CONTROLS = [
   ['W / S', 'throttle / brake'], ['A / D', 'steer (or Left / Right arrows)'], ['Space', 'clutch (hold)'], ['Shift', 'crawl throttle (35%)'],
   ['Up / Down', 'shift up / down (arrow keys, or PgUp / PgDn)'], ['Mouse wheel', 'shift up / down'], ['R', 'high / low range'], ['Q / E', 'front / rear locker'], ['F', '2WD / 4WD'],
   ['G', 'rear steer (Goat)'], ['[ / ]', 'tyres: air down / up (tap: next stop, hold: any psi)'], ['T', 'tyres: crawl / road pressure'], ['P', 'parking brake on / off'], ['B', 'handbrake (hold)'], ['I', 'start engine'],
-  ['C', 'auto-clutch on/off'], ['Backspace', isRace ? 'respawn repaired at your last spawn' : 'respawn repaired: start of the crawl you began, else your last spawn'], ['Y', isRace ? 'restart the race' : isCrawl ? 'restart the stage you are in' : 'restart current trail'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
+  ['C', 'auto-clutch on/off'], // Backspace and Y can land on the same spot (a crawl you began): the help says so, each key keeps its own job
+  ['Backspace', isRace ? 'respawn repaired at your last spawn (grid or checkpoint)' : isCrawl ? 'respawn repaired: course start if you began it, else last spawn' : 'respawn repaired: start of the crawl you began, else last spawn'],
+  ['Y', isRace ? 'restart the race from the grid' : isCrawl ? 'restart the stage / section you are in, repaired' : 'restart the trail you are on (as Backspace on one you began)'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
   ...WINCH_CONTROLS, // [winch] K anchor / hook, U / O in / out, L unhook
-  ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT/LT pedals, RB/LB shift, X clutch, A park brake, R3 map'], ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc', 'pause / resume'],
+  ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT / LT pedals, RB / LB shift, X clutch, B handbrake, A park brake'], ['Gamepad', 'Y range, D-pad up 4WD, left / right lockers, down respawn'], ['Gamepad', 'View camera, Start pause, R3 map'], ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc / Tab', 'pause / resume (Tab pauses while driving)'],
 ];
 const controlsHtml = CONTROLS.map(([k, v]) => `<div class="ck"><kbd><span>${k}</span></kbd><span>${v}</span></div>`).join('');
 $('menuControls').innerHTML = controlsHtml;
@@ -745,8 +747,8 @@ const MAP_TAGS = {
   park: 'Solid axles, lockers and crawl ratios up to 83:1. Five rated trails, from a gentle two-track to Widowmaker Falls. Pick a rig.',
   race: `${TRACK ? TRACK.name : 'Dust Bowl Circuit'}: 1.3 km of graded dirt with banked turns, whoops, a tabletop, a step-up, a rock garden and a splash. Set a best lap for every rig.`,
   crawl: 'The Gauntlet: one 780 m rock trail in 12 stages that only gets harder, from a gentle two-track to the Chockstone Chimney. A physics and driving test course, with a bypass track and split times, plus three side courses: Broken Slab, Camber Ridge and Cobble Gully.', // [crawl]
-  desert: 'Sunfall Basin: an open desert. A dune sea (air down, keep your momentum), fast dirt tracks and a dry lake, and four rated rock crawls on slickrock, a slot canyon and a mesa stairway.', // [desert]
-  jungle: 'Coralume Island: a jungle volcano in open sea. Paved coast and mountain roads, dirt tracks through the trees, sand beaches and surf, and four rated crawls up to the crater rim.', // [jungle]
+  desert: 'Sunfall Basin: an open desert. A dune sea (air down, keep your momentum), fast dirt tracks and a dry lake, and six rated rock crawls on slickrock, a slot canyon, a mesa stairway, a sandstone reef and granite domes.', // [desert]
+  jungle: 'Coralume Island: a jungle volcano in open sea. Paved coast and mountain roads, dirt tracks through the trees, sand beaches and surf, and six rated crawls, three of them double blacks, from the coast up to the crater rim.', // [jungle]
 };
 let selectedMap = MAP_ID;
 const mapName = (id) => MAPS.find((m) => m.id === id).name;

@@ -215,8 +215,9 @@ for (const b of MAP.DECOR.bridges) {
     car.destroy();
   }
 }
-// ---- trucks placed on decks: recover (Backspace) and Y restart place a truck with main.js
-// respawnFresh, at surfaceAt + the same lift; along the bridge and on the dock it must come to rest on
+// ---- trucks placed on decks: every placement (a spawn point, a Backspace respawn at a crawl start or
+// the last spawn, a Y restart; there is no repair-in-place any more) goes through main.js respawnFresh,
+// at surfaceAt + a lift; a truck put down that way along the bridge or on the dock must come to rest on
 // the planks, upright and not sunk into them. The deep-sea tow never targets a deck. ----
 {
   const { ALL_VEHICLES } = await import('../src/specs.js');
