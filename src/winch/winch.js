@@ -169,6 +169,7 @@ export class Winch {
     if (!this.anchor) { this.T = 0; this.load = 0; return; }
     if (this.car.chassis !== this.body) { this.unhook(); return; } // the truck was rebuilt in place: the line is let go
     const car = this.car, ws = this.ws, A = this.anchor, F = this.fairlead();
+    if (A.moving) { if (!A.live) { this.T = 0; this.load = 0; return; } A.x += A.v.x * h; A.y += A.v.y * h; A.z += A.v.z * h; } // [net] another player's truck: its hook point moves on (src/net/tow.js)
     if (++this.pivotAge >= WINCH.CREST_EVERY || !this.geo) { this.geo = lineGeometry(F, A, this.probe, this.ignoreNear(A)); this.pivotAge = 0; }
     const P = this.geo.P;
     const to = P ?? A, D = sub(to, F), d1 = len(D);
@@ -180,7 +181,7 @@ export class Winch {
     const sIn = ws.speedFree + (ws.speedRated - ws.speedFree) * Math.min(1, this.load);
     const vt = run > 0 ? sIn : run < 0 ? -ws.payout : 0;
     // drum: wind in / pay out, then never further inside d than the cap can hold
-    const M = car.mass, w = 2 * Math.PI * WINCH.FREQ, k = M * w * w, c = 2 * WINCH.ZETA * M * w;
+    const M = car.mass, w = 2 * Math.PI * (A.freq ?? WINCH.FREQ), k = M * w * w, c = 2 * WINCH.ZETA * M * w;
     if (run > 0 && this.stallT <= 0) this.L = Math.max(WINCH.MIN_LINE, this.L - sIn * h);
     else if (run < 0) this.L = Math.min(ws.line, this.L + ws.payout * h);
     this.L = Math.max(this.L, d - (cap * 1.02) / k);
@@ -193,7 +194,7 @@ export class Winch {
     const bias = C > 0 ? (beta * C) / h : C / h;
     const tq = qrot(inv, cross(sub(F, com), n));
     const vF = car.chassis.velocityAtPoint(F);
-    const v0 = dot(vF, n) - vt - bias;
+    const v0 = (A.moving ? dot(vF, n) - dot(A.v, n) : dot(vF, n)) - vt - bias; // [net] a moving anchor: the speed along the line is relative
     // not pulling this step (the fairlead is already closing on the anchor faster than the line needs):
     // leave the row out rather than hand the solve a row it can only clamp at zero
     if (v0 >= 0) { this.T = 0; this.load = 0; return; }

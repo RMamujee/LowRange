@@ -8,7 +8,7 @@
 const { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { resolveAppPath, isAllowedExternal } = require('./policy.cjs');
+const { resolveAppPath, isAllowedExternal, isAllowedNet } = require('./policy.cjs');
 
 const APP_ID = 'com.rmamujee.lowrange';
 const SCHEME = 'app';
@@ -23,7 +23,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' data: blob:",
+  "connect-src 'self' data: blob: wss:", // wss: the multiplayer signalling relays, let out only after the player opens Multiplayer (netOn below)
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",
@@ -148,11 +148,14 @@ function start() {
   const allowed = new Set(['fullscreen', 'pointerLock']);
   ses.setPermissionRequestHandler((wc, perm, cb, details) => cb(allowed.has(perm) && isAppUrl(details.requestingUrl || wc.getURL())));
   ses.setPermissionCheckHandler((wc, perm, origin) => allowed.has(perm) && isAppUrl(origin || ''));
-  // nothing may leave the machine
+  // nothing may leave the machine (but the multiplayer signalling, once the player opened Multiplayer)
+  let netOn = false;
   ses.webRequest.onBeforeRequest((details, cb) => {
-    const ok = isAppUrl(details.url) || details.url.startsWith('data:') || details.url.startsWith('blob:') || details.url.startsWith('devtools:');
+    const ok = isAppUrl(details.url) || details.url.startsWith('data:') || details.url.startsWith('blob:') || details.url.startsWith('devtools:') ||
+      (netOn && isAllowedNet(details.url));
     cb({ cancel: !ok });
   });
+  ipcMain.handle('lowrange:enable-net', (e) => { if (!fromApp(e)) return false; netOn = true; return true; });
 
   ipcMain.handle('lowrange:toggle-fullscreen', (e) => {
     if (!fromApp(e)) return false;

@@ -28,4 +28,14 @@ function isAllowedExternal(url) {
     EXTERNAL_ALLOW.has(u.hostname.replace(/^www\./, ''));
 }
 
-module.exports = { EXTERNAL_ALLOW, resolveAppPath, isAllowedExternal };
+// Multiplayer (src/net/): once the player opens it, the page may reach the public signalling relays
+// (secure WebSockets, any host: the relay list belongs to the networking library and changes with it).
+// Nothing else ever leaves the machine; the peer-to-peer game data itself goes over WebRTC (UDP), which
+// is not a web request. wss: only, no credentials in the URL.
+function isAllowedNet(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  return u.protocol === 'wss:' && !u.username && !u.password && u.hostname.includes('.');
+}
+
+module.exports = { EXTERNAL_ALLOW, resolveAppPath, isAllowedExternal, isAllowedNet };

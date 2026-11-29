@@ -74,8 +74,8 @@ export class WinchController {
   }
   say() {
     const c = this.candidate(); if (!c) return;
-    const name = c.a.kind === 'post' ? 'Recovery post' : c.a.kind === 'tree' ? 'Tree' : 'Rock';
-    this.toast(`${name}, ${c.d.toFixed(0)} m${this.cands.length > 1 ? ` (${this.sel + 1} of ${this.cands.length})` : ''}. Hold K to hook up, tap K for the next`, 2.4);
+    const name = c.a.label ?? (c.a.kind === 'post' ? 'Recovery post' : c.a.kind === 'tree' ? 'Tree' : 'Rock'); // [net] label: another player's truck
+    this.toast(`${name}, ${c.d.toFixed(0)} m${this.cands.length > 1 ? ` (${this.sel + 1} of ${this.cands.length})` : ''}. Hold K to ${c.a.request ? 'ask to hook up' : 'hook up'}, tap K for the next`, 2.4);
   }
   hook() {
     if (!this.w || this.w.hooked) return;
@@ -83,6 +83,7 @@ export class WinchController {
     this.refresh(true);
     const c = this.candidate();
     if (!c) { this.aiming = false; this.toast('That anchor is out of reach now', 2); return; }
+    if (c.a.request) { this.aiming = false; this.cands = []; c.a.request(c); return; } // [net] another player's truck: they accept first (src/net/session.js)
     this.w.hook(c.A);
     this.aiming = false; this.cands = []; this.latch = 0;
     this.toast(`Hooked to the ${c.a.kind === 'post' ? 'recovery post' : c.a.kind}. Hold U to winch in, O to pay out, L to unhook`, 3);

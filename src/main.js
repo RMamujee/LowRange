@@ -34,6 +34,7 @@ import { MudCoat } from './fx/mud_coat.js'; // [tyre fx] mud caked on the truck
 import { TyreAdvisor, startPsi, saveLivePsi, zone as psiZone } from './tyres/pressure.js'; // [tyre pressure] on-board inflation, warnings, saved pressure
 import { TyreView } from './tyres/tyre_view.js'; // [tyre pressure] tyres flatten and bulge at the patch
 import { setupWinch, WINCH_CONTROLS } from './winch/index.js'; // [winch] winch, anchors, recovery points, view and HUD board (src/winch/)
+import { mountNet, netFrame } from './net/entry.js'; // [net] multiplayer: a menu button; the rest of src/net/ loads only when used
 
 import { leanStep } from './physics_step.js'; // [perf]
 
@@ -912,6 +913,7 @@ function frame(now) {
     tyreView.update(car, view); // [tyre pressure] after the mud coat has given the truck its own materials
     audio.update(audioStateFrom(car)); // [audio] rpm, load, gear, per-wheel surface / slip, scrape, winch
   }
+  netFrame(dt); // [net] other players' trucks, the room (nothing outside a room)
   pixels.render(scene, camera, sun);
   requestAnimationFrame(frame);
 }
@@ -932,5 +934,7 @@ if (qp.has('o')) ['optAuto', 'optLow', 'optAir'].forEach((id, i) => { const c = 
 openMenu();
 if (qp.get('go')) { qp.delete('go'); history.replaceState(null, '', '?' + qp.toString()); startDrive(); }
 requestAnimationFrame(frame);
+// [net] multiplayer (src/net/): reads the game, adds a menu button, loads the rest on demand
+mountNet({ game, courses, toast: (m, s) => toast(m, s), scene, camera, getCar: () => car, getInput: () => input, getRace: () => race, isDriving: () => playing && !paused, mapId: MAP_ID, maps: MAPS, winch, noOutline });
 // expose for debugging in the console
 window.__game = { get quality() { return qualityState(); }, hud, get parkBrake() { return parkBrake; }, get paused() { return paused; }, get car() { return car; }, get view() { return view; }, get activeTrail() { return game.active; }, get race() { return race; }, map: MAP_ID, world, input, cam: camState, garage, spawns: SPAWNS, spawnAt, get lastSpawn() { return lastSpawn; }, get crawl() { return crawl?.snapshot() ?? null; }, get tyres() { return car?.tyre.state ?? null; }, fx, mudView, winch, gfx: { renderer, pixels, scene, camera, sun } };
