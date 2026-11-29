@@ -106,6 +106,14 @@ Nine branches were merged into `integration` (audio, bug fixes, rear lamps, clut
 
 Screenshots: `docs/previews/integration_before_*` / `integration_after_*` (the left boards and the right boards at 1366x768, the whole HUD at 800x500 and 150%).
 
+## HD loading screen (2026-11-28)
+
+The loading / title screen art is HD now (it was 480x270, integer-scaled with hard pixels).
+
+- **Art:** `tools/blender/render_loading.py` renders each `Loading_<id>` scene of `art/blender/loading_screen.blend` as two plates, `wide` 3456x1440 (the 16:9 composition plus ultrawide room) and `tall` 1440x2560 (portrait, camera re-aimed on the vehicle): EEVEE with anti-aliasing, the same toon materials and pixel textures, Freestyle ink lines instead of the inverted-hull outlines (those broke into slivers at HD; still on in the viewport). WebP stills of 70-120 KB; the settle loop stores only the rectangle that moves (8 crops in a sheet, 400-730 KB). The old `[gfx comfort]` CSS grade is baked in. `src/ui/loading_art.json` (written by the script) holds sizes, the vehicle's box and the settle rectangles. Details: `art/blender/README.md`. The .blend was re-saved with these render settings (`--save`); nothing else in it changed.
+- **Loader (`src/ui/loading.js`):** two canvases. The art canvas is at device resolution with smooth scaling: the plate that covers the screen best is picked, scaled to cover, slid so the vehicle stays in view; only on extreme shapes (wider than about 3.1:1 for the Cruiser, 3.8:1 for the others, or narrower than about 0.44:1) are the edges extended with mirrored copies. The settle frame is pasted 1:1 into a plate-size working copy, so the moving rectangle has no seam. The overlay (sign, tips, bar, gate) is the same pixel-font drawing on a small canvas scaled by a whole number (1080p 4x, 1440p 5x, 4K 8x, phones about 5x); on narrow screens the tip moves under the title. The dissolve cuts the same blocks out of both canvases. Exported API, `?shot=`, `?loader`, the webdriver gate skip and reduced motion (still only, the sheet is never fetched) are unchanged.
+- **Check:** `node test/loadingshots.mjs <outDir> <port>` screenshots every shot at 1920x1080, 2560x1440, 3440x1440 and a 390x844@3x phone and checks the art requests and the integer overlay scale. `test/loading.mjs` still covers the gate and dissolve.
+
 ## Blender world files
 
 `art/blender/` has one world file per map, regenerated from the current game: `world_park.blend` (10.2 MB),

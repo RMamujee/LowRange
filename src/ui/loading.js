@@ -1,13 +1,19 @@
 // LowRange loading / title screen.
-// A BeamNG-style showcase: one vehicle posed on simple blocks with its suspension flexed, rendered in Blender
-// (art/blender/loading_screen.blend -> public/loading/<id>.png, 480x270) and integer-scaled with hard pixels.
-// The body gently bobs on its springs (an 8-frame strip, <id>_settle.png). Usage:
+// A BeamNG-style showcase: one vehicle posed on simple blocks with its suspension flexed, rendered in HD in
+// Blender (art/blender/loading_screen.blend -> public/loading/<id>_<plate>.webp, see art/blender/README.md).
+// Two plates per shot: `wide` (3456x1440, a 16:9 composition with side room for ultrawide screens) and `tall`
+// (1440x2560, portrait). The art is drawn at device resolution with smooth scaling, covering the screen while
+// keeping the vehicle in view; the body gently bobs on its springs (only the rectangle that moves is stored,
+// as a sprite sheet, <id>_<plate>_settle.webp). The overlay stays in the pixel font, on its own canvas,
+// integer-scaled with hard pixels. src/ui/loading_art.json (written by the render script) has the layout.
+// Usage:
 //   const loader = createLoadingScreen();
 //   loader.setStage('Grading the trails');   // marks earlier stages done
 //   loader.setProgress(0.3);                 // optional finer progress inside a stage
 //   await loader.finish();                   // waits for "press any key", then dissolves away
 // Pick a shot with ?shot=lc70|taco|wrx (otherwise random per launch).
 import { drawText, eachPixel, measure, wrap, FONT_H } from './pixelfont.js';
+import ART from './loading_art.json';
 import './loading.css';
 
 export const STAGES = [
@@ -31,11 +37,7 @@ const TIPS = [
 
 // the rendered shots (see art/blender/README.md)
 const SHOTS = { lc70: 'Cruiser 76', taco: 'Trail Pickup', wrx: 'Rally Sedan' };
-const ART_W = 480, ART_H = 270, FRAMES = 8, FPS = 5;
-const EDGE_COLS = 48, EDGE_ROWS = 40;   // clean backdrop strips used to extend the art past its edges
-// [gfx comfort] the rendered shots were made with the first, brighter ground palette: a per-pixel
-// colour grade (no blur) brings them in line with the in-game Soft look (gfx/toon.js uWorldGrade)
-const ART_GRADE = 'saturate(0.86) brightness(0.95) contrast(0.96)';
+const FOCUS_PAD = 0.03;   // room kept around the vehicle's box, as a share of its size
 
 // ---------------------------------------------------------------- palette
 const C = {
@@ -55,8 +57,6 @@ function hash(x, y, s = 0) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-// ping-pong fold of v into [0, n): mirrored tiling, so extended edges have no seams
-const fold = (v, n) => { const p = ((v % (2 * n)) + 2 * n) % (2 * n); return p < n ? p : 2 * n - 1 - p; };
 
 // wooden plank with a seam, grain, knots and nails (drawn straight onto the context)
 function plank(ctx, x, y, w, h) {
@@ -86,6 +86,33 @@ function rope(ctx, x, y0, y1) {
   }
 }
 
+// Where a plate goes on a vw x vh (device px) screen: the smallest scale that covers the screen, unless the
+// vehicle's box would not fit, then smaller (the edges are then extended). The window prefers the plate's
+// composed frame, slides to keep the vehicle in view and stays on the plate where it can.
+// Returns { s, x0, y0, ext }: scale, plate pixel at the screen's top-left, share of the screen not covered.
+export function placeArt(p, vw, vh) {
+  const [fx, fy, fw, fh] = p.focus;
+  const px = fw * FOCUS_PAD, py = fh * FOCUS_PAD;
+  const R = { x0: fx - px, y0: fy - py, x1: fx + fw + px, y1: fy + fh + py };
+  const s = Math.min(Math.max(vw / p.w, vh / p.h), vw / (R.x1 - R.x0), vh / (R.y1 - R.y0));
+  const Vw = vw / s, Vh = vh / s;
+  const axis = (pref, r0, r1, size, V) => (V > size
+    ? (r0 + r1) / 2 - V / 2                                   // wider than the plate: centre on the vehicle
+    : clamp(pref, Math.max(0, r1 - V), Math.min(size - V, r0)));
+  const [Fx, Fy, Fw, Fh] = p.frame;
+  const x0 = axis(Fx + Fw / 2 - Vw / 2, R.x0, R.x1, p.w, Vw);
+  const y0 = axis(Fy + Fh / 2 - Vh / 2, R.y0, R.y1, p.h, Vh);
+  const ext = (Math.max(0, -x0) + Math.max(0, x0 + Vw - p.w)) / Vw + (Math.max(0, -y0) + Math.max(0, y0 + Vh - p.h)) / Vh;
+  return { s, x0, y0, ext };
+}
+
+// the plate that covers the screen best (ties: the one matching the screen's orientation)
+export function pickPlate(shot, vw, vh) {
+  const pref = vw >= vh ? 'wide' : 'tall', other = pref === 'wide' ? 'tall' : 'wide';
+  if (!shot[other]) return pref;
+  return placeArt(shot[other], vw, vh).ext + 0.002 < placeArt(shot[pref], vw, vh).ext ? other : pref;
+}
+
 // ---------------------------------------------------------------- the screen
 export function createLoadingScreen({ title = 'LowRange' } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -95,23 +122,47 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
   root.setAttribute('role', 'progressbar');
   root.setAttribute('aria-valuemin', '0'); root.setAttribute('aria-valuemax', '100');
   const sr = document.createElement('div'); sr.className = 'sr'; sr.setAttribute('aria-live', 'polite');
-  const cv = document.createElement('canvas');
-  root.append(cv, sr);
+  const artCv = document.createElement('canvas'); artCv.className = 'art';
+  const cv = document.createElement('canvas'); cv.className = 'ui';
+  root.append(artCv, cv, sr);
   document.body.appendChild(root);
   const ctx = cv.getContext('2d');
+  const actx = artCv.getContext('2d');   // keeps alpha: the dissolve cuts holes in it
 
   // ------------------------------------------------ the art
-  const ids = Object.keys(SHOTS);
+  const ids = Object.keys(SHOTS).filter((id) => ART[id]);
   const asked = new URLSearchParams(location.search).get('shot');
   const shot = ids.includes(asked) ? asked : ids[Math.floor(Math.random() * ids.length)];
+  const meta = ART[shot] || {};
   const base = import.meta.env.BASE_URL || '/';
-  const still = new Image(), strip = new Image();
-  let stillOk = false, stripOk = false;
-  still.onload = () => { stillOk = true; build(); if (!reduced) strip.src = `${base}loading/${shot}_settle.png`; };
-  strip.onload = () => { stripOk = true; };
-  still.src = `${base}loading/${shot}.png`;
+  // per plate: the still, the settle sheet and a working copy at plate size the settle frame is pasted into
+  // 1:1 (so the moving rectangle never shows a seam), which is then scaled onto the screen
+  const plates = {};
+  function plate(name) {
+    if (plates[name]) return plates[name];
+    const m = meta[name], P = plates[name] = { name, m, ok: false, sheetOk: false, work: null, frame: -1 };
+    P.still = new Image(); P.still.decoding = 'async';
+    P.still.onload = () => {
+      P.work = document.createElement('canvas'); P.work.width = m.w; P.work.height = m.h;
+      P.work.getContext('2d').drawImage(P.still, 0, 0);
+      P.ok = true; P.frame = 0;
+      if (st.dissolve < 0 && (!cur || pickPlate(meta, devW(), devH()) === name)) { cur = P; build(); }
+      if (!reduced && m.settle) {
+        P.sheet = new Image(); P.sheet.decoding = 'async';
+        P.sheet.onload = () => { P.sheetOk = true; };
+        P.sheet.src = `${base}loading/${shot}_${name}_settle.webp`;
+      }
+    };
+    P.still.src = `${base}loading/${shot}_${name}.webp`;
+    return P;
+  }
+  const devW = () => Math.round(innerWidth * (devicePixelRatio || 1));
+  const devH = () => Math.round(innerHeight * (devicePixelRatio || 1));
+  let cur = null;               // the plate on screen (loaded)
+  root.style.background = meta.wide ? meta.wide.tint : '#e2c085';
 
-  let W = 0, H = 0, L = null; // logical size + layout
+  let W = 0, H = 0, U = 1, L = null; // overlay: logical size, device px per logical px, layout
+  let VW = 0, VH = 0, A = null;      // art canvas size (device px) and placement
   const st = {
     stage: 0, from: 0, target: 0, stageT: 0, shown: 0, done: false, ready: false, failed: null,
     tip: Math.floor(Math.random() * TIPS.length), tipT: 0, t: 0, dissolve: -1,
@@ -119,34 +170,27 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
 
   // ------------------------------------------------ layout + static bake
   function build() {
-    const dpr = devicePixelRatio || 1, vw = innerWidth * dpr, vh = innerHeight * dpr;
-    // integer scale that covers the screen best: small crops or small margins, never blurry
-    const s = Math.max(1, Math.round(Math.max(vw / ART_W, vh / ART_H)));
-    W = Math.ceil(vw / s); H = Math.ceil(vh / s);
-    cv.width = W; cv.height = H;
-    cv.style.width = `${(W * s) / dpr}px`; cv.style.height = `${(H * s) / dpr}px`;
-    cv.style.left = `${Math.floor((vw - W * s) / 2) / dpr}px`; cv.style.top = `${Math.floor((vh - H * s) / 2) / dpr}px`;
-    ctx.imageSmoothingEnabled = false;
-    const ox = Math.floor((W - ART_W) / 2), oy = Math.floor((H - ART_H) / 2);
-
-    // backdrop: the still, extended past its edges by mirroring clean strips of the cyclorama
-    let bg = null;
-    if (stillOk) {
-      const src = document.createElement('canvas'); src.width = ART_W; src.height = ART_H;
-      const sctx = src.getContext('2d'); sctx.drawImage(still, 0, 0);
-      const sp = new Uint32Array(sctx.getImageData(0, 0, ART_W, ART_H).data.buffer);
-      bg = document.createElement('canvas'); bg.width = W; bg.height = H;
-      const g = bg.getContext('2d'), img = g.createImageData(W, H), dp = new Uint32Array(img.data.buffer);
-      for (let y = 0; y < H; y++) {
-        const ay = y - oy, below = ay >= ART_H, sy = ay < 0 ? 0 : below ? ART_H - EDGE_ROWS + fold(ay - ART_H, EDGE_ROWS) : ay;
-        for (let x = 0; x < W; x++) {
-          // below the art, take the floor from the clean left strip too (props can reach the bottom rows)
-          const ax = x - ox, sx = ax < 0 ? fold(-ax - 1, EDGE_COLS) : ax >= ART_W || below ? fold(ax - ART_W, EDGE_COLS) : ax;
-          dp[y * W + x] = sp[sy * ART_W + sx];
-        }
-      }
-      g.putImageData(img, 0, 0);
+    const dpr = devicePixelRatio || 1;
+    VW = devW(); VH = devH();
+    // the art: device resolution, smooth
+    const want = pickPlate(meta, VW, VH);
+    if (meta[want] && (!cur || cur.name !== want)) {
+      const P = plate(want);
+      if (P.ok) cur = P;
     }
+    artCv.width = VW; artCv.height = VH;
+    artCv.style.width = `${VW / dpr}px`; artCv.style.height = `${VH / dpr}px`;
+    A = cur ? placeArt(cur.m, VW, VH) : null;
+    drawArt();
+
+    // the overlay: a small pixel canvas scaled up by a whole number, so the pixel font stays crisp and grows
+    // with the screen (1080p: 4x, 1440p: 5x, 4K: 8x; phones in portrait about 5x)
+    const portrait = VW < VH;
+    U = Math.max(1, Math.round(portrait ? Math.min(VW / 250, VH / 420) : Math.min(VW / 480, VH / 270)));
+    W = Math.ceil(VW / U); H = Math.ceil(VH / U);
+    cv.width = W; cv.height = H;
+    cv.style.width = `${(W * U) / dpr}px`; cv.style.height = `${(H * U) / dpr}px`;
+    ctx.imageSmoothingEnabled = false;
 
     // title plank hanging from the top-left
     const ts = 3, tw = measure(title) * ts, pw = tw + 26, ph = FONT_H * ts + 12;
@@ -167,9 +211,43 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
       if (!lit.has(gx + ',' + (gy - 1)) && hash(gx, gy, 8) > 0.5) { sg.fillStyle = C.white; sg.fillRect(x + 1, y, 1, 1); }
     });
 
-    const barW = clamp(Math.round(W * 0.34), 110, 190);
-    L = { ox, oy, bg, sign, signX: tx0 - 1, signBottom: ty0 + ph, caption: String(SHOTS[shot] ?? ''),
-      px: tx0, barY: H - Math.max(16, Math.round(H * 0.07)), barW };
+    // trail tip: top-right, or under the title when there is no room beside it (narrow / portrait screens)
+    const signBottom = ty0 + ph;
+    let tipW = clamp(Math.round(W * 0.36), 120, 200);
+    const stacked = tx0 + pw + 16 > W - tx0 - tipW;
+    if (stacked) tipW = Math.min(220, W - 2 * tx0);
+    const barW = stacked ? Math.min(260, W - 2 * tx0) : clamp(Math.round(W * 0.34), 110, 190);
+    L = { bg: null, sign, signX: tx0 - 1, signBottom, caption: String(SHOTS[shot] ?? ''),
+      px: tx0, barY: H - Math.max(16, Math.round(H * 0.07)), barW, tipW, stacked,
+      tipY: stacked ? signBottom + 22 : Math.max(6, Math.round(H * 0.035)) + 2 };
+  }
+
+  // the plate onto the art canvas; past the plate's edges (only on extreme screen shapes) mirrored copies
+  function drawArt() {
+    actx.fillStyle = cur ? cur.m.tint : root.style.background || '#e2c085';
+    actx.fillRect(0, 0, VW, VH);
+    if (!cur || !A) return;
+    const { s, x0, y0 } = A, m = cur.m, dw = m.w * s, dh = m.h * s, dx = -x0 * s, dy = -y0 * s;
+    actx.imageSmoothingEnabled = true; actx.imageSmoothingQuality = 'high';
+    for (let ty = -1; ty <= 1; ty++) for (let tx = -1; tx <= 1; tx++) {
+      const left = dx + tx * dw, top = dy + ty * dh;
+      if (left >= VW || top >= VH || left + dw <= 0 || top + dh <= 0) continue;
+      actx.save();
+      actx.translate(tx ? left + dw : left, ty ? top + dh : top);
+      actx.scale(tx ? -1 : 1, ty ? -1 : 1);
+      actx.drawImage(cur.work, 0, 0, dw, dh);
+      actx.restore();
+    }
+  }
+
+  // paste settle frame f into the working copy (1:1) and redraw
+  function settle(f) {
+    const P = cur, S = P && P.m.settle;
+    if (!S || !P.sheetOk || P.frame === f) return;
+    const [x, y, w, h] = S.rect, c = f % S.cols, r = Math.floor(f / S.cols);
+    P.work.getContext('2d').drawImage(P.sheet, c * w, r * h, w, h, x, y, w, h);
+    P.frame = f;
+    drawArt();
   }
 
   // ------------------------------------------------ live drawing
@@ -182,8 +260,8 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
       return;
     }
     // stage label with live dots
-    const cur = STAGES[Math.min(st.stage, STAGES.length - 1)];
-    let label = st.failed ? 'Stuck!' : cur.label;
+    const stage = STAGES[Math.min(st.stage, STAGES.length - 1)];
+    let label = st.failed ? 'Stuck!' : stage.label;
     if (!st.failed) label += '.'.repeat(reduced ? 3 : 1 + (Math.floor(st.t * 3) % 3));
     text(label, px, barY - 13, st.failed ? C.red : C.paint);
     const pct = `${Math.round(st.shown * 100)}%`;
@@ -203,18 +281,20 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
   }
 
   function drawTip() {
-    const maxW = clamp(Math.round(W * 0.36), 120, 200), right = W - L.px;
+    const maxW = L.tipW, right = W - L.px;
+    // right-aligned beside the title, left-aligned under it when stacked
+    const ax = (w) => (L.stacked ? L.px : right - w);
     const head = st.failed ? 'Something broke' : 'Trail tip';
-    const y0 = Math.max(6, Math.round(H * 0.035)) + 2;
-    text(head, right - measure(head), y0, st.failed ? C.red : C.gold);
+    const y0 = L.tipY;
+    text(head, ax(measure(head)), y0, st.failed ? C.red : C.gold);
     const msg = st.failed || TIPS[st.tip];
     let lines = wrap(msg, maxW);
     for (let w = maxW - 4; w > maxW * 0.5; w -= 4) { const t = wrap(msg, w); if (t.length > lines.length) break; lines = t; }  // even out ragged lines
-    lines = lines.slice(0, st.failed ? 4 : 2);
+    lines = lines.slice(0, st.failed ? 4 : 3);
     const reveal = reduced ? 1 : clamp(st.tipT / 0.35, 0, 1);
-    ctx.save(); ctx.beginPath(); ctx.rect(right - maxW - 2, y0 + 10, maxW + 4, 12 * lines.length + 2); ctx.clip();
+    ctx.save(); ctx.beginPath(); ctx.rect(L.stacked ? L.px - 2 : right - maxW - 2, y0 + 10, maxW + 4, 12 * lines.length + 2); ctx.clip();
     ctx.globalAlpha = reveal;
-    lines.forEach((ln, i) => text(ln, right - measure(ln), y0 + 12 + i * 11));
+    lines.forEach((ln, i) => text(ln, ax(measure(ln)), y0 + 12 + i * 11));
     ctx.restore();
   }
 
@@ -229,15 +309,9 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
     st.shown = Math.min(goal, st.shown + dt * (0.22 + 1.6 * Math.max(0, goal - st.shown)));
     if (st.done && st.shown >= 0.999 && !st.ready) becomeReady();
 
-    if (L.bg) {
-      ctx.filter = ART_GRADE; // [gfx comfort]
-      ctx.drawImage(L.bg, 0, 0);
-      if (stripOk && !reduced) {
-        const f = Math.floor(st.t * FPS) % FRAMES;
-        ctx.drawImage(strip, f * ART_W, 0, ART_W, ART_H, L.ox, L.oy, ART_W, ART_H);
-      }
-      ctx.filter = 'none';
-    } else { ctx.fillStyle = '#e2c085'; ctx.fillRect(0, 0, W, H); }
+    // the art only changes when the settle loop steps (and is frozen once the dissolve starts)
+    if (!reduced && st.dissolve < 0 && cur && cur.m.settle) settle(Math.floor(st.t * (meta.fps || 5)) % cur.m.settle.frames);
+    ctx.clearRect(0, 0, W, H);
     ctx.drawImage(L.sign, L.signX, 0);
     text(L.caption, L.px + 2, L.signBottom + 6, C.paint);
     drawTip();
@@ -269,31 +343,38 @@ export function createLoadingScreen({ title = 'LowRange' } = {}) {
   addEventListener('keyup', onKey, true);
   root.addEventListener('pointerdown', start);
 
-  // ordered pixel dissolve in 4x4 blocks, or a short fade when reduced motion is on
+  // ordered pixel dissolve in 4x4 overlay-pixel blocks (the same blocks on both canvases), or a short fade
+  // when reduced motion is on
   const DUR = reduced ? 0.25 : 0.7;
+  function cut(c, B, k) {
+    const w = c.canvas.width, h = c.canvas.height;
+    c.save(); c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.beginPath();
+    for (let by = 0; by * B < h; by++) for (let bx = 0; bx * B < w; bx++) {
+      const t = 0.55 * bayer(bx, by) + 0.45 * hash(bx, by, 21);
+      if (t < k) c.rect(bx * B, by * B, B, B);
+    }
+    c.fill(); c.restore();
+  }
   function dissolveStep(dt) {
     st.dissolve += dt;
     const k = st.dissolve / DUR;
     if (k >= 1) { close(); return; }
     if (reduced) { root.style.opacity = String(1 - k); return; }
-    ctx.save(); ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000';
-    const B = 4;
-    for (let by = 0; by < H / B; by++) for (let bx = 0; bx < W / B; bx++) {
-      const t = 0.55 * bayer(bx, by) + 0.45 * hash(bx, by, 21);
-      if (t < k) ctx.fillRect(bx * B, by * B, B, B);
-    }
-    ctx.restore();
+    cut(ctx, 4, k);
+    cut(actx, 4 * U, k);   // the art is not redrawn while dissolving, so its cut-outs build up
   }
   function close() {
     cancelAnimationFrame(raf);
     removeEventListener('keydown', onKey, true);
     removeEventListener('keyup', onKey, true);
-    removeEventListener('resize', build);
+    removeEventListener('resize', onResize);
     root.remove();
     resolveFinish();
   }
 
-  addEventListener('resize', build);
+  function onResize() { if (st.dissolve < 0) build(); }
+  addEventListener('resize', onResize);
+  if (meta.wide || meta.tall) plate(pickPlate(meta, devW(), devH()));
   build();
   raf = requestAnimationFrame(frame);
 

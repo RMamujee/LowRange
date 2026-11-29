@@ -39,26 +39,44 @@ Keep the flex believable: suspension travel per corner is in `docs/MODELING_SPEC
 
 ## Look
 
-Every material is the toon setup: pixel texture x a constant colour ramp (`ToonBands`) on a Shader-to-RGB of a
-diffuse BSDF, as emission. Outlines are a flipped Solidify modifier (`Outline`) using the `Outline` material.
-The backdrop bands live in the `WallBands` ramp of the `Backdrop` material. Light comes from one sun per scene.
-Render: EEVEE, 1 sample, pixel filter 0, 480x270, Standard view transform, so the pixels stay hard.
+Every material is the toon setup: pixel texture (Closest) x a constant colour ramp (`ToonBands`) on a
+Shader-to-RGB of a diffuse BSDF, as emission. The backdrop bands live in the `WallBands` ramp of the `Backdrop`
+material. Light comes from one sun per scene.
+
+Renders are HD (since 2026-11-28; they used to be 480x270 with hard pixels): EEVEE, 24 TAA samples, pixel
+filter 1.5, Standard view transform. Ink lines are **Freestyle** (view layer line sets `LR_Contour`: silhouette,
+border, outer contour, 4 px; `LR_Detail`: creases, 2.2 px; both `#2a1a14`, backdrop excluded; widths are px at
+1440 px height and scale with the plate). The flipped-Solidify outlines (`Outline` modifier and material) are
+still on each object but **viewport only** (`show_render` off): at HD they break up into slivers. The pixel
+textures on the surfaces stay hard, as in the game. Scene resolution is the 16:9 frame, 2560x1440.
 
 ## Rendering
 
 From the .blend, keeping your edits:
 
 ```
-"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background art/blender/loading_screen.blend --python tools/blender/render_loading.py
+"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup art/blender/loading_screen.blend --python tools/blender/render_loading.py
 ```
 
-Add `-- lc70` (or `taco`, `wrx`) to render one scene. Set `LOADING_STRIP=0` to skip the animation strip.
+Add `-- lc70` (or `taco`, `wrx`) to render one scene, `--save` to store the render settings in the .blend
+(through `blend_save.py`). `LOADING_STRIP=0` skips the settle loop. All three shots take about 2 minutes.
+Each scene is rendered as two plates, so every screen shape is covered with real pixels:
+
+- `wide`, 3456x1440: the saved camera's 16:9 frame (2560x1440) in the middle plus side room for ultrawide.
+- `tall`, 1440x2560: portrait, same camera position, lens shift and width re-aimed so the vehicle (and the
+  block it stands on, not the props) spans 74% of the width.
+
 Outputs:
 
-- `public/loading/<id>.png` - the 480x270 still the game shows
-- `public/loading/<id>_settle.png` - 8 frames side by side (3840x270), the body bobbing on its springs
-  (frames 1-8, keys on the Rig's `settle_z`/`settle_roll`); the game plays it as a loop
-- `docs/previews/loading_<id>.png` - the still at 3x for review
+- `public/loading/<id>_<plate>.webp` - the still (frame 1), WebP q88, 70-120 KB
+- `public/loading/<id>_<plate>_settle.webp` - the body bobbing on its springs (frames 1-8, keys on the Rig's
+  `settle_z`/`settle_roll`), only the rectangle that changes, 8 crops in a sprite sheet, 400-730 KB
+- `src/ui/loading_art.json` - per shot and plate: size, the 16:9 frame, the vehicle's box (the loader keeps it
+  on screen), the mean colour, the settle rectangle and sheet layout. The loader imports it.
+- `docs/previews/loading_<id>.jpg` - the 16:9 frame, for review
+
+The old in-game colour grade (`saturate(0.86) brightness(0.95) contrast(0.96)`, `[gfx comfort]`) is baked
+into the files.
 
 Save the .blend after editing (packed textures; `File > External Data > Pack Resources` if you add images), then
 strip the local paths Blender stores in it (File Browser folder, packed-from paths) before committing:
