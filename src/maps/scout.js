@@ -102,7 +102,7 @@ export function scoutLine(t, rocks, { halfWidth, heightAt, s0 = 0, s1 = t.length
         const R = radius(row, lat);
         if (R < 6.5) c += 40 * (6.5 - R);
         // the body's sides (and a steering error's worth more) keep off the unclimbable rock
-        for (const o of [-1.2, 1.2, -1.5, 1.5]) if (under(p.x - p.tz * (lat + o), p.z + p.tx * (lat + o)).b) c += Math.abs(o) < 1.3 ? 60 : 15;
+        for (const o of [-1.2, 1.2, -1.5, 1.5]) if (under(p.x - p.tz * (lat + o), p.z + p.tx * (lat + o)).b) c += Math.abs(o) < 1.3 ? 150 : 25;
         // the diff: the rock under the axle's middle (and 0.3 m either side) against its clearance
         for (const o of [-0.3, 0, 0.3]) {
           const d = under(p.x - p.tz * (lat + o), p.z + p.tx * (lat + o));
@@ -180,7 +180,7 @@ export function lineTrouble(t, rocks, lat, { heightAt, s0, s1, lim = SCOUT.LIM, 
 // their place: the line still puts tyres on rock all the way, it just never meets a rock no truck could
 // pass. Records the result on t.scout ({ walls, hangs, trimmed, left: trouble still on the line });
 // returns the line (lat per metre).
-const FIXED_KINDS = new Set(['slab', 'ledge', 'fin', 'wedge', 'chock', 'block', 'dome', 'wall']);
+const FIXED_KINDS = new Set(['slab', 'ledge', 'fin', 'wedge', 'chock', 'block', 'dome', 'wall', 'undercut', 'log']);
 export function scoutRepair(t, rocks, opts, rounds = 4) {
   const { heightAt } = opts;
   let arr = null, line = null, trouble = [];

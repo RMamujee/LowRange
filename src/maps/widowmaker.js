@@ -172,12 +172,13 @@ export function widowmakerRocks(t, heightAt, hw) {
     { const s = 151, l = c(s) - 1.0, f = frameAt(t, s, l); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + 0.15, len: 2.6, wid: 1.4, proud: 0.32, gr: 0.32 }), p, 'slab', s, l, 0.5); }
     { const s = 156.5, l = c(s) + 0.25, f = frameAt(t, s, l); tag(K.boulder({ x: f.x, z: f.z, sx: 1.25, sz: 0.95, top: 0.42, facets: 10 }), p, 'crawl', s, l, 0.42); }
     { const s = 161, l = c(s) + 0.7, f = frameAt(t, s, l); tag(K.boulder({ x: f.x, z: f.z, sx: 0.9, sz: 0.8, top: 0.3, facets: 16 }), p, 'crawl', s, l, 0.26); }
+    scatter({ R, t, s0: p.s0 + 3, s1: p.s1 - 3, lat: (s) => [c(s) - 1.7, c(s) + 1.7], n: 26, taken: T, mix: [{ w: 2, make: boulderM(p, 'crawl', [0.4, 0.9], [0.15, 0.34], { facets: 9 }) }, { w: 1, make: rubbleM(p) }] }); // (the notch's floor: broken rock)
     for (const [a, b] of [[p.s0, p.s0 + 4], [p.s1 - 3, p.s1]]) scatter({ R, t, s0: a, s1: b, lat: within(p), n: 16, taken: T, mix: [{ w: 1, make: boulderM(p, 'crawl', [0.5, 1.4], [0.2, 0.5]) }] });
   }
   // ---- The Cauldron: blocks on its rim, knuckles and rubble in it
   { const p = use('cauldron'), T = tk('cauldron');
     for (const [s, l] of [[171, -6], [176, 6.2], [190, -6.4], [196, 5.8]]) { const f = frameAt(t, s, l); tag(K.boulder({ x: f.x, z: f.z, sx: 2 + R(), top: 1.1 + R() * 0.6, facets: 10 }), p, 'block', s, l, 1.2, true); T.push({ x: f.x, z: f.z, r: 1.3, block: true }); }
-    scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p), n: 60, taken: T, mix: [{ w: 2, make: boulderM(p, 'crawl', [0.5, 1.3], [0.2, 0.48], { facets: 16 }) }, { w: 1, make: boulderM(p, 'crawl', [0.6, 1.1], [0.25, 0.45], { facets: 8 }) }] });
+    scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p), n: 85, taken: T, mix: [{ w: 2, make: boulderM(p, 'crawl', [0.6, 1.4], [0.28, 0.5], { facets: 16 }) }, { w: 1, make: boulderM(p, 'crawl', [0.6, 1.1], [0.25, 0.45], { facets: 8 }) }] });
     scatter({ R, t, s0: p.s0 + 6, s1: p.s1 - 6, lat: [-5, 5], n: 80, taken: T, mix: [{ w: 1, make: rubbleM(p, [0.2, 0.5], [0.08, 0.22]) }] });
   }
   // ---- Shelf Road: kickers under the high side, slabs leaning out over the drop, a few blocks uphill
@@ -201,7 +202,7 @@ export function widowmakerRocks(t, heightAt, hw) {
       return { r: len * 0.5, solo: true, sep: 0.7, place: (x, z, rotY) => tag(K.fin({ x, z, rotY: rotY + yaw, len, w, h, h2: h * (0.6 + rr() * 0.6), lean: (rr() - 0.5) * 0.5 }), p, 'fin', s, lat, h * 0.85, h > 0.75) };
     } }] });
     scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p, 0), n: 3, taken: T, mix: [{ w: 1, make: boulderM(p, 'block', [1.6, 2.4], [0.9, 1.5], { facets: 9, block: true }) }] });
-    scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p), n: 110, taken: T, mix: [{ w: 2, make: rubbleM(p, [0.25, 0.6], [0.1, 0.3]) }, { w: 1, make: boulderM(p, 'crawl', [0.5, 1.0], [0.2, 0.38]) }] });
+    scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p), n: 170, taken: T, mix: [{ w: 2, make: rubbleM(p, [0.25, 0.6], [0.1, 0.3]) }, { w: 2, make: boulderM(p, 'crawl', [0.5, 1.1], [0.2, 0.4]) }] });
   }
   // ---- The Corkscrew: angular blocks tipped at angles, rubble
   { const p = use('corkscrew'), T = tk('corkscrew');

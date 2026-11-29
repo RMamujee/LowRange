@@ -1,6 +1,6 @@
 // Winch physics and rules (src/winch/), headless on the Trail Park (and The Gauntlet for A):
-//  A. (The Gauntlet, in a child process) a Pickup stuck at the Waterfall's first tier, which it can't
-//     climb, gets up the whole Waterfall with its winch: hooked to the anchor the game offers, re-hooked
+//  A. (The Gauntlet, in a child process) a Pickup stuck at the Chockstone Chimney's chockstones, which it can't
+//     climb, gets up the whole chimney with its winch: hooked to the anchor the game offers, re-hooked
 //     each time the line is in, the driver helping in first, 4-Low
 //  B. a Cruiser bogged in Bog Run (2WD, open diffs, dug in) winches out to the far-bank recovery post
 //     in neutral
@@ -58,12 +58,12 @@ const noseS = (car, path, hint) => { const p = car.chassis.translation(), f = fw
 const manualPost = (x, z) => ({ kind: 'post', x, z, ground: heightAt(x, z), r: 0.08, h: 0.75 });
 const hookTo = (W, car, a) => { const w = car.winch, F = w.fairlead(); const A = finderFor(W).attach(a, F); return w.hook(A); };
 
-// ---- A. ledge (child process on The Gauntlet): the Pickup stuck at the Waterfall's first tier
-// (it can't climb it, see the "without the winch" check) winches up the whole Waterfall, re-hooking to
+// ---- A. ledge (child process on The Gauntlet): the Pickup stuck at the Chockstone Chimney's first chockstone
+// (it can't climb it, see the "without the winch" check) winches up the whole chimney, re-hooking to
 // the best anchor on offer each time the line is in, the driver helping in first, 4-Low
 if (LEDGE) {
-  const T = TRAILS[0], st = T.stages.find((q) => q.name === 'The Waterfall');
-  const sEnd = st.s0 + st.steps.at.at(-1) + st.steps.depth + 1.5; // the body past the top tier
+  const T = TRAILS[0], st = T.stages.find((q) => q.name === 'Chockstone Chimney');
+  const sEnd = st.s0 + 40; // the body past the top chockstone (u = 36.5)
   const W = newWorld(), car = placeOn(W, 'taco', T, st.s0 + 2);
   settle(car);
   const d = car.dt; d.range = 'low'; d.gear = 1; d.lockR = true; car.airedDown = true;
@@ -79,7 +79,7 @@ if (LEDGE) {
     }
   };
   drive(40, 0.8);
-  check(best < sEnd - 10, `without the winch the Pickup stalls at the Waterfall: body reached u=${(best - st.s0).toFixed(1)} m of ${(sEnd - st.s0).toFixed(1)}`);
+  check(best < sEnd - 10, `without the winch the Pickup stalls in the Chockstone Chimney: body reached u=${(best - st.s0).toFixed(1)} m of ${(sEnd - st.s0).toFixed(1)}`);
   car.winch = new Winch(car, W.probe);
   let maxLoad = 0, pulls = 0, maxPitch = 0;
   const log = [];
@@ -99,7 +99,7 @@ if (LEDGE) {
     car.winch.unhook();
   }
   console.log(`     pulls: ${log.join('; ')}`);
-  check(cs >= sEnd, `with the winch the Pickup is up the Waterfall (body at u=${(cs - st.s0).toFixed(1)} m after ${pulls} hook-up${pulls === 1 ? '' : 's'})`);
+  check(cs >= sEnd, `with the winch the Pickup is up the Chockstone Chimney (body at u=${(cs - st.s0).toFixed(1)} m after ${pulls} hook-up${pulls === 1 ? '' : 's'})`);
   check(maxLoad <= 1.0005, `line load never over the rated pull (peak ${(maxLoad * 100).toFixed(1)}%)`);
   check(!car.upsideDown() && maxPitch < 50, `still upright (max pitch ${maxPitch.toFixed(0)} deg, now pitch ${(car.attitude().pitch * 57.3).toFixed(0)} roll ${(car.attitude().roll * 57.3).toFixed(0)} deg)`);
   process.exit(fails ? 1 : 0);
@@ -109,7 +109,7 @@ if (LEDGE) {
   const r = spawnSync(process.execPath, [new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), '--ledge'], { encoding: 'utf8', env: { ...process.env, MAP: 'crawl' } });
   process.stdout.write(r.stdout || ''); if (r.stderr) process.stdout.write(r.stderr);
   const n = (r.stdout.match(/^FAIL/gm) || []).length;
-  if (r.status !== 0 && !n) check(false, `the Waterfall run crashed (exit ${r.status})`);
+  if (r.status !== 0 && !n) check(false, `the Chockstone Chimney run crashed (exit ${r.status})`);
   fails += n;
 }
 

@@ -136,7 +136,9 @@ for (const r of MAP.ACCESS) {
 // ground truth on the courses' centrelines, too (the ledges and boulders are rocks, not ground)
 for (const C of COURSES) {
   let step = 0, stepAt = 0;
-  for (let s = -2; s < C.length + 2; s += 1) { const a = along(C, s), b = along(C, s + 1), d = Math.abs(heightAt(b.x, b.z) - heightAt(a.x, a.z)); if (d > step) { step = d; stepAt = s; } }
+  // (a set piece's designed drop-off, a section's `drop` [u0, u1], is exempt: Cobble Gully's pour-over)
+  const dropped = (s) => C.stages.some((st) => st.drop && s > st.s0 + st.drop[0] - 1 && s < st.s0 + st.drop[1]);
+  for (let s = -2; s < C.length + 2; s += 1) { if (dropped(s)) continue; const a = along(C, s), b = along(C, s + 1), d = Math.abs(heightAt(b.x, b.z) - heightAt(a.x, a.z)); if (d > step) { step = d; stepAt = s; } }
   console.log(`  ${C.name}: centreline ground ${(step * 100).toFixed(0)}% per metre at its steepest (s=${stepAt})`);
   if (step > LIM.courseStep) bad(`${C.name}: the ground steps ${step.toFixed(2)} m in a metre at s=${stepAt}`);
 }

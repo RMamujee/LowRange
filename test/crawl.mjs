@@ -19,7 +19,7 @@ const t = TRAILS[0], STAGES = MAP.STAGES;
 const ids = (process.argv[2] || 'lc70,taco,wrx').split(',');
 const from = +(process.argv[3] || 1), to = +(process.argv[4] || STAGES.length), stuckSecs = +(process.argv[5] || 45);
 // autopilot pace (m/s, upper bound of the speed window) per stage
-const PACE = { 'Warm-up': 3, 'Twister Flats': 1.4, 'Crooked Stairs': 1.3, 'Leaning Sheets': 1.3, 'Talus Run': 1.2, 'Dome Climb': 1.4, 'The Spine': 1.2, 'Bog & Rock Creek': 2.6, 'The Slot': 1.1, 'Pothole Pan': 1.1, 'Chockstone Chimney': 1.1, Summit: 2 };
+const PACE = { 'Warm-up': 3, 'Twister Flats': 1.8, 'Crooked Stairs': 1.6, 'Leaning Sheets': 1.8, 'Talus Run': 1.5, 'Dome Climb': 1.6, 'The Spine': 1.4, 'Bog & Rock Creek': 3.2, 'The Slot': 1.2, 'Pothole Pan': 1.2, 'Chockstone Chimney': 1.2, Summit: 2 }; // (the old stages' paces, stage for stage)
 
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H; world.numSolverIterations = 8;
 const rocks = generateRocks();

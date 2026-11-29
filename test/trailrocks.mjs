@@ -5,6 +5,9 @@
 //     half width of any way at any metre (so there are always several ways through)
 //   - crawl rocks stand within the rating's crawl range; ledge pieces within its ledge range (or the
 //     grade cap below it); nothing in the corridor is taller than a boulder should be
+//   (a set-piece trail, t.pieces: Widowmaker Falls, src/maps/widowmaker.js: there are no laid-out ways and
+//   no rating ranges per rock kind; test/setpieces.mjs checks it piece by piece. Here: its scout line is
+//   passable and the no-clean-way check below, at SET_MIN m)
 //   - NO CLEAN WAY: in every 30 m window of the rocky part (past the mouths, bog excepted), no route of the Cruiser's
 //     wheels (two axles 3 m apart, each two 0.4 m tracks 1.62 m apart, turning at most 14 degrees off
 //     the trail's line) gets through without a tyre meeting a rock at least as tall as the rating's
@@ -14,6 +17,7 @@ process.env.MAP ||= 'park';
 const T = await import('../src/terrain.js');
 const { TRAILS, generateRocks, heightAt, pathPoint } = T;
 let fails = 0;
+const SET_MIN = 0.3; // (set-piece trails: the rock a tyre must meet in every window, m)
 const check = (ok, msg) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
 const rocks = generateRocks();
 // each rock: centre, horizontal reach, top above the ground
@@ -24,7 +28,9 @@ for (const t of TRAILS.filter((q) => q.ways)) {
   const wmax = Math.max(...t.pts.map((p) => p.w));
   console.log(`${t.name} (${t.diff}): ${t.length.toFixed(0)} m, corridor ${t.width}-${wmax.toFixed(1)} m, sections ${t.sections.map((c) => `${c.type} ${(c.s1 - c.s0).toFixed(0)}`).join(', ')}`);
   console.log(`  rocks: ${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}`);
-  // ways clear of tall boulders
+  if (t.pieces) check(!t.scout.walls.length, `set pieces: the scout's line gets through (${t.scout.walls.length} walls, ${t.scout.trimmed} loose-sized rocks' crowns knocked down to clear a diff)`);
+  // ways clear of tall boulders (a set-piece trail has none: its one way is the scout's line through the rock)
+  if (!t.pieces) {
   const blocks = mine.filter((r) => r.crux.kind === 'block');
   let worst = Infinity, at = null;
   for (let k = 0; k < t.ways.length; k++) for (let s = 0; s <= t.length; s += 1) {
@@ -40,8 +46,9 @@ for (const t of TRAILS.filter((q) => q.ways)) {
     const lmax = Math.max(...ledges.map((r) => r.crux.rise)), lmin = Math.min(...ledges.map((r) => r.crux.rise));
     check(lmax <= R.ledge[1] + 1e-6, `ledge pieces ${ledges.length}: rises ${lmin.toFixed(2)}-${lmax.toFixed(2)} m (rating ${R.ledge[0]}-${R.ledge[1]}, lower only under the grade cap)`);
   }
+  }
   // no clean way: a (s, lat) grid of where the vehicle's centre would put a tyre on a rock
-  const minTop = R.crawl[0], DS = 0.5, DL = 0.25, TR = 1.62 / 2, TW = 0.2;
+  const minTop = t.pieces ? SET_MIN : R.crawl[0], DS = 0.5, DL = 0.25, TR = 1.62 / 2, TW = 0.2;
   const obstacles = rocks.filter((r) => r.topH >= minTop && (r.crux?.trail === t.name || !r.crux)); // (embedded rock counts where it stands that tall: the slabs' ribs)
   const s0 = 26, s1 = t.length - 26, ns = Math.ceil((s1 - s0) / DS); // (the first and last 26 m: the gate and the narrow mouth it opens out of)
   const hwMax = wmax / 2 + 1, nl = Math.ceil((2 * hwMax) / DL) + 1;

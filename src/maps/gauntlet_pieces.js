@@ -113,7 +113,7 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
     switch (P.id) {
       case 'twister':
         sc(3, [{ w: 1, make: boulderM(P, 'block', [1.5, 2.2], [0.9, 1.3], { block: true, facets: 9 }) }], { m: 0 });
-        sc(120, [{ w: 2, make: rubbleM(P, [0.25, 0.6], [0.1, 0.28]) }, { w: 1, make: boulderM(P, 'crawl', [0.5, 1.0], [0.2, 0.36], { facets: 8 }) }, { w: 1, make: slabM(P, 'slab', [1.4, 2.4], [1.0, 1.8], [0.12, 0.26], [-0.1, 0.1], [-0.2, 0.2], 1.5) }]);
+        sc(75, [{ w: 2, make: rubbleM(P, [0.25, 0.6], [0.1, 0.28]) }, { w: 1, make: boulderM(P, 'crawl', [0.5, 1.0], [0.2, 0.36], { facets: 8 }) }, { w: 1, make: slabM(P, 'slab', [1.4, 2.4], [1.0, 1.8], [0.12, 0.26], [-0.1, 0.1], [-0.2, 0.2], 1.5) }]);
         break;
       case 'stairs': {
         // four tiers, each broken into blocks: lip 0.28-0.46 m over the ground, tread pitch and roll
@@ -127,14 +127,14 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
             l += wd;
           }
         });
-        sc(110, [{ w: 1, make: rubbleM(P) }, { w: 1, make: boulderM(P, 'crawl', [0.4, 0.9], [0.18, 0.34]) }]);
+        sc(70, [{ w: 1, make: rubbleM(P) }, { w: 1, make: boulderM(P, 'crawl', [0.4, 0.9], [0.18, 0.34]) }]);
         break;
       }
       case 'sheets':
         // big rock sheets leaning downhill (to the left: the ground leans right side up)
         sc(9, [{ w: 1, make: slabM(P, 'slab', [5, 8], [3.5, 5.5], [0.14, 0.28], [-0.04, 0.04], [0.1, 0.22], 0.4) }], { tries: 30 });
         sc(4, [{ w: 1, make: boulderM(P, 'block', [1.5, 2.4], [0.9, 1.4], { block: true, facets: 9 }) }], { m: 0 });
-        sc(150, [{ w: 2, make: rubbleM(P) }, { w: 1, make: boulderM(P, 'kicker', [0.5, 1.0], [0.18, 0.34]) }]);
+        sc(95, [{ w: 2, make: rubbleM(P) }, { w: 1, make: boulderM(P, 'kicker', [0.5, 1.0], [0.18, 0.34]) }]);
         break;
       case 'talus':
         sc(6, [{ w: 1, make: boulderM(P, 'block', [1.6, 2.6], [0.9, 1.6], { block: true, facets: 8, tiltMax: 0.4 }) }], { m: 0 });
@@ -172,11 +172,11 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
           for (const sd of [-1, 1]) for (let l = c + sd * (gap / 2 + 3.4 + 1.6); Math.abs(l) < hw(S(u)) + 1; l += sd * 3.2) { const f = frameAt(T, S(u + (R() - 0.5)), l); tag(K.boulder({ x: f.x, z: f.z, sx: 2.6 + R() * 0.6, top: 1.4 + R() * 0.8, facets: 9 }), P, 'block', S(u), l, 1.2, true); }
           const fc = frameAt(T, S(u), c);
           if (kind === 'chock') { const g = frameAt(T, S(u), c + 0.55); tag(K.boulder({ x: g.x, z: g.z, sx: 1.2, sz: 1.0, top: 0.38, facets: 10 }), P, 'chock', S(u), c + 0.55, 0.38); }
-          if (kind === 'under') tag(K.slab({ x: fc.x + fc.tx * 1.4, z: fc.z + fc.tz * 1.4, rotY: fc.rotY, len: 2.4, wid: gap + 0.6, proud: 0.36, under: -0.5, round: 0.1 }), P, 'ledge', S(u), c, 0.38);
+          if (kind === 'under') tag(K.slab({ x: fc.x + fc.tx * 1.4, z: fc.z + fc.tz * 1.4, rotY: fc.rotY, len: 2.4, wid: gap + 0.6, proud: 0.36, under: 0.35, round: 0.1 }), P, 'undercut', S(u), c, 0.38);
         }
         sc(4, [{ w: 1, make: boulderM(P, 'block', [1.6, 2.4], [0.9, 1.5], { block: true, facets: 9 }) }], { s0: S(7), s1: S(36), m: 0 });
         sc(3, [{ w: 1, make: boulderM(P, 'block', [1.6, 2.4], [0.9, 1.5], { block: true, facets: 9 }) }], { s0: S(68), s1: S(st.len - 5), m: 0 });
-        sc(170, [{ w: 2, make: rubbleM(P) }, { w: 2, make: boulderM(P, 'crawl', [0.5, 1.2], [0.2, 0.45], { facets: 8 }) }, { w: 1, make: slabM(P, 'wedge', [1.4, 2.4], [1.0, 1.6], [0.15, 0.28], [-0.1, 0.1], [-0.3, 0.3], 1.5) }], { s0: S(7), s1: S(st.len - 5) });
+        sc(170, [{ w: 2, make: rubbleM(P) }, { w: 2, make: boulderM(P, 'crawl', [0.5, 1.2], [0.2, 0.45], { facets: 8 }) }, { w: 1, make: slabM(P, 'wedge', [1.4, 2.4], [1.0, 1.6], [0.15, 0.26], [-0.1, 0.1], [-0.2, 0.2], 1.5) }], { s0: S(7), s1: S(st.len - 5) });
         break;
       }
       case 'pan':
@@ -187,7 +187,7 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
       case 'chimney': {
         // chockstones wedged across the gully: each a pair of flat-topped blocks, a gap between them
         for (const [u, c] of [[13, 1.2], [21, -1.5], [29, 0.6], [36.5, -0.8]]) {
-          for (const sd of [-1, 1]) { const w = 2.8 + R() * 1.2, l = c + sd * (0.55 + w / 2), f = frameAt(T, S(u), l), lip = 0.34 + R() * 0.14, L = 2.2 + R() * 0.8; tag(K.slab({ x: f.x + f.tx * L / 2, z: f.z + f.tz * L / 2, rotY: f.rotY + (R() - 0.5) * 0.5, len: L, wid: w, proud: lip - 0.1, gp: -0.09, gr: (R() - 0.5) * 0.2, base: 1.0, round: 0.25 }), P, 'chock', S(u), l, lip); }
+          for (const sd of [-1, 1]) { const w = 2.8 + R() * 1.2, l = c + sd * (0.3 + w / 2), f = frameAt(T, S(u), l), lip = 0.34 + R() * 0.14, L = 2.2 + R() * 0.8; tag(K.slab({ x: f.x + f.tx * L / 2, z: f.z + f.tz * L / 2, rotY: f.rotY + (R() - 0.5) * 0.3, len: L, wid: w, proud: lip - 0.1, gp: -0.09, gr: (R() - 0.5) * 0.1, base: 1.0, round: 0.25 }), P, 'chock', S(u), l, lip); }
           for (let i = 0; i < 5; i++) { const ss = S(u - 1 - R() * 2), ll = c + (R() - 0.5) * 3, f = frameAt(T, ss, ll), tp = 0.18 + R() * 0.16; tag(K.boulder({ x: f.x, z: f.z, sx: 0.6 + R() * 0.4, top: tp, facets: 16 }), P, 'crawl', ss, ll, tp * 0.8); }
         }
         // blocks against the walls

@@ -18,7 +18,7 @@ export function gullyGround(G, C, hw) {
   for (const st of C.stages) {
     if (!st.piece) continue;
     const R = rng(hash('g' + st.piece)), S = (u) => st.s0 + u, a = S(7), b = S(st.len - 7);
-    const walls = (h, from = 0.2) => { G.add(bank({ s0: a - 2, s1: b + 2, side: 1, from: hw(S(st.len / 2)) + from, run: 3, h })); G.add(bank({ s0: a - 2, s1: b + 2, side: -1, from: hw(S(st.len / 2)) + from, run: 3, h })); };
+    const walls = (h, from = 0.2) => { G.add(bank({ s0: a + 3, s1: b + 2, side: 1, from: hw(S(st.len / 2)) + from, run: 3, h })); G.add(bank({ s0: a + 3, s1: b + 2, side: -1, from: hw(S(st.len / 2)) + from, run: 3, h })); };
     switch (st.piece) {
       case 'pourover':
         walls(1.3);
@@ -36,14 +36,14 @@ export function gullyGround(G, C, hw) {
         break;
       case 'undercut':
         // the cut bank on the right, the creek's low side dropping away on the left, the lean between
-        G.add(tilt({ s0: a, s1: b, slope: (s) => 0.24 * smooth(a, a + 8, s), e: 4 }));
+        G.add(tilt({ s0: a, s1: b, slope: (s) => 0.2 * smooth(a, a + 8, s), e: 4 }));
         G.add(bank({ s0: a, s1: b, side: 1, from: 4.2, run: 2.5, h: 2.2 }));
         G.add(bank({ s0: a, s1: b, side: -1, from: 4.6, run: 2.5, h: -1.3 }));
         break;
       case 'bar': walls(0.9); G.add(rough({ s0: a, s1: b, amp: 0.14, freq: 0.25, seed: 25 })); break;
       case 'braid':
         // channels winding diagonally across, gravel bars between them
-        for (const [u0, l0, u1, l1] of [[9, -6, 26, 6], [24, 6, 44, -6], [42, -6, 60, 5], [58, 6, 72, -4]]) G.add(ridge({ sA: S(u0), latA: l0, sB: S(u1), latB: l1, wid: 2.8, h: -0.55, endR: 2 }));
+        for (const [u0, l0, u1, l1] of [[8, -6, 20, 6], [18, 6, 32, -6], [27, -6, 39, 5]]) G.add(ridge({ sA: S(u0), latA: l0, sB: S(u1), latB: l1, wid: 2.8, h: -0.55, endR: 2 }));
         walls(0.8);
         break;
       case 'slick':
@@ -63,7 +63,7 @@ export function gullyGround(G, C, hw) {
 export function gullyRocks(C, heightAt, hw) {
   const out = [];
   let R, K;
-  const tag = (rec, st, kind, s, lat, climb, block = false) => { if (!rec) return null; rec.crux = { trail: C.name, kind, s, lat, piece: st.name, top: +climb.toFixed(2) }; rec.climb = climb; rec.block = block; rec.cobble = { course: C.id, stage: st.n }; out.push(rec); return rec; };
+  const tag = (rec, st, kind, s, lat, climb, block = false) => { if (!rec) return null; rec.crux = { trail: C.name, kind, s, lat, piece: st.name, top: +climb.toFixed(2) }; rec.climb = climb; rec.block = block; if (kind === 'cobble' || kind === 'rubble') rec.cobble = { course: C.id, stage: st.n }; out.push(rec); return rec; };
   const cobbleM = (st, kind, size, top, { block = false, facets = 16, tiltMax = 0.15 } = {}) => ({ R: rr, s, lat }) => {
     const sx = lerp(size[0], size[1], rr() ** 1.2), sz = sx * (0.7 + rr() * 0.45), tp = lerp(top[0], top[1], rr()), isBlock = block || tp > 0.74;
     return { r: Math.max(sx, sz) * 0.5, block: isBlock, place: (x, z) => tag(K.boulder({ x, z, sx, sz, top: tp, facets: facets + Math.floor(rr() * 5), tx: (rr() - 0.5) * 2 * tiltMax, tz: (rr() - 0.5) * 2 * tiltMax, sink: 0.4 }), st, isBlock ? 'block' : kind, s, lat, isBlock ? tp : tp * 0.8, isBlock) };
@@ -79,7 +79,7 @@ export function gullyRocks(C, heightAt, hw) {
     switch (st.piece) {
       case 'pourover':
         // the chute's slab sheets, then cobbles heaped in the hollow under the lip
-        for (const [u, l, L, Wd] of [[11, -2.5, 7, 5], [16, 3, 6, 4.5], [22.5, -0.5, 7.5, 6]]) { const f = frameAt(C, S(u), l); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + (R() - 0.5) * 0.4, len: L, wid: Wd, proud: 0.18 + R() * 0.08, gr: (R() - 0.5) * 0.16, gp: -0.02, base: 0.9 }), st, 'slab', S(u), l, 0.3); taken.push({ x: f.x, z: f.z, r: 2.6 }); }
+        for (const [u, l, L, Wd] of [[11, -2.5, 7, 5], [16, 3, 6, 4.5], [22.5, -0.5, 7.5, 6]]) { const f = frameAt(C, S(u), l); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + (R() - 0.5) * 0.4, len: L, wid: Wd, proud: 0.12 + R() * 0.06, gr: (R() - 0.5) * 0.12, gp: -0.02, base: 0.9 }), st, 'slab', S(u), l, 0.24); taken.push({ x: f.x, z: f.z, r: 2.6 }); }
         sc(36, [{ w: 1, make: cobbleM(st, 'cobble', [0.5, 1.1], [0.2, 0.45]) }], { s0: S(30.5), s1: b });
         small(30);
         sc(2, [{ w: 1, make: cobbleM(st, 'block', [1.6, 2.2], [0.9, 1.3], { block: true }) }], { m: 0 });
@@ -106,30 +106,30 @@ export function gullyRocks(C, heightAt, hw) {
         break;
       case 'undercut':
         // the undercut: a slab overhanging from the cut bank; wedges tipping you off the shelf; cobbles
-        for (const u of [14, 30]) { const f = frameAt(C, S(u), 3.6); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + Math.PI / 2 + (R() - 0.5) * 0.3, len: 2.6, wid: 3.4, proud: 0.45, under: 0.6, gr: 0.05, base: 1.2 }), st, 'ledge', S(u), 3.6, 0.5); taken.push({ x: f.x, z: f.z, r: 1.6 }); }
-        for (let u = 10, k = 0; u < st.len - 8; u += 4 + R() * 2, k++) { const l = -1.5 + R() * 4, f = frameAt(C, S(u), l); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + (R() - 0.5), len: 1.8 + R(), wid: 1.4 + R() * 0.6, proud: 0.2 + R() * 0.12, gr: -0.18 - R() * 0.12 }), st, 'wedge', S(u), l, 0.42); taken.push({ x: f.x, z: f.z, r: 1.0 }); }
+        for (const u of [14, 30]) { const f = frameAt(C, S(u), 3.6); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + Math.PI / 2 + (R() - 0.5) * 0.3, len: 2.6, wid: 3.4, proud: 0.45, under: 0.6, gr: 0.05, base: 1.2 }), st, 'undercut', S(u), 3.6, 0.5); taken.push({ x: f.x, z: f.z, r: 1.6 }); }
+        for (let u = 10, k = 0; u < st.len - 8; u += 4 + R() * 2, k++) { const l = -1.5 + R() * 4, f = frameAt(C, S(u), l); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + (R() - 0.5), len: 1.8 + R(), wid: 1.4 + R() * 0.6, proud: 0.2 + R() * 0.1, gr: -0.12 - R() * 0.1 }), st, 'wedge', S(u), l, 0.42); taken.push({ x: f.x, z: f.z, r: 1.0 }); }
         sc(80, [{ w: 2, make: cobbleM(st, 'cobble', [0.45, 1.0], [0.18, 0.42]) }, { w: 1, make: cobbleM(st, 'rubble', [0.3, 0.55], [0.1, 0.25]) }], { lat: [-4.4, 4] });
         break;
       case 'bar':
         // giant river-rounded boulders round the bend, cobble packed between them
-        sc(6, [{ w: 1, make: cobbleM(st, 'block', [2.2, 3.4], [1.2, 2.2], { block: true, facets: 20 }) }], { m: -0.5, tries: 30 });
-        sc(130, [{ w: 2, make: cobbleM(st, 'cobble', [0.5, 1.2], [0.2, 0.5]) }, { w: 1, make: cobbleM(st, 'rubble', [0.3, 0.55], [0.1, 0.25]) }], { tries: 6 });
+        sc(5, [{ w: 1, make: cobbleM(st, 'block', [2.2, 3.4], [1.2, 2.2], { block: true, facets: 20 }) }], { m: -0.5, tries: 30, s0: a + 2, s1: b - 6 }); // (clear of the mouths, where the corridor narrows to the gates)
+        sc(85, [{ w: 2, make: cobbleM(st, 'cobble', [0.5, 1.1], [0.2, 0.4]) }, { w: 1, make: cobbleM(st, 'rubble', [0.3, 0.55], [0.1, 0.25]) }], { tries: 6 });
         break;
       case 'braid':
         // cobble bars between the channels, driftwood, rubble in the channel beds
-        sc(5, [{ w: 1, make: logM(st, [3.5, 6], [0.3, 0.45]) }], { tries: 30 });
+        sc(5, [{ w: 1, make: logM(st, [3.5, 6], [0.3, 0.45]) }], { tries: 30, s0: a + 3, s1: b - 4 });
         sc(5, [{ w: 1, make: cobbleM(st, 'block', [1.6, 2.4], [0.9, 1.4], { block: true }) }], { m: 0 });
         sc(140, [{ w: 2, make: cobbleM(st, 'cobble', [0.45, 1.1], [0.18, 0.45]) }, { w: 1, make: cobbleM(st, 'rubble', [0.25, 0.5], [0.08, 0.24]) }], { tries: 6 });
         break;
       case 'slick':
         // polished slickrock sheets with step-downs off their low edges, a few cobbles in the cracks
-        sc(8, [{ w: 1, make: ({ R: rr, s, lat }) => { const L = 4 + rr() * 3, Wd = 3 + rr() * 2.5, pr = 0.16 + rr() * 0.14; return { r: Math.hypot(L, Wd) * 0.4, solo: true, sep: 0.2, place: (x, z, rotY) => tag(K.slab({ x, z, rotY: rotY + (rr() - 0.5) * 1.2, len: L, wid: Wd, proud: pr, gp: (rr() - 0.5) * 0.12, gr: (rr() - 0.5) * 0.2, round: 0.3 }), st, 'slab', s, lat, pr + 0.15) }; } }], { tries: 40 });
+        sc(8, [{ w: 1, make: ({ R: rr, s, lat }) => { const L = 4 + rr() * 3, Wd = 3 + rr() * 2.5, pr = 0.16 + rr() * 0.14; return { r: Math.hypot(L, Wd) * 0.4, solo: true, sep: 0.2, place: (x, z, rotY) => tag(K.slab({ x, z, rotY: rotY + (rr() - 0.5) * 1.2, len: L, wid: Wd, proud: pr, gp: (rr() - 0.5) * 0.12, gr: (rr() - 0.5) * 0.2, round: 0.3 }), st, 'slab', s, lat, pr + 0.15) }; } }], { tries: 40, s0: a + 3, s1: b - 3 }); // (off the benches: spawn points wait there)
         sc(2, [{ w: 1, make: cobbleM(st, 'block', [1.5, 2.2], [0.9, 1.3], { block: true }) }], { m: 0 });
         sc(60, [{ w: 1, make: cobbleM(st, 'cobble', [0.4, 0.9], [0.16, 0.38]) }]);
         break;
       case 'climbout':
         // steps of boulder and slab up the climb, each its own height; cobbles all over
-        for (const [u, l, lip] of [[12, -2, 0.32], [15, 2.5, 0.4], [21, 0.5, 0.36], [27, -3, 0.42], [31, 3, 0.34], [36, -0.5, 0.38]]) { const f = frameAt(C, S(u), l), L = 2.6 + R(); tag(K.slab({ x: f.x + f.tx * L / 2, z: f.z + f.tz * L / 2, rotY: f.rotY + (R() - 0.5) * 0.7, len: L, wid: 2.4 + R() * 1.4, proud: lip - 0.1, gp: -0.08, gr: (R() - 0.5) * 0.24, round: 0.22 }), st, 'ledge', S(u), l, lip); taken.push({ x: f.x, z: f.z, r: 1.5 }); }
+        for (const [u, l, lip] of [[12, -2, 0.32], [16, 2.5, 0.4], [23, 0.5, 0.36], [30, -3, 0.42], [36, 3, 0.34], [43, -0.5, 0.38], [48, 2, 0.36]]) { const f = frameAt(C, S(u), l), L = 2.6 + R(); tag(K.slab({ x: f.x + f.tx * L / 2, z: f.z + f.tz * L / 2, rotY: f.rotY + (R() - 0.5) * 0.7, len: L, wid: 2.4 + R() * 1.4, proud: lip - 0.1, gp: -0.08, gr: (R() - 0.5) * 0.24, round: 0.22 }), st, 'ledge', S(u), l, lip); taken.push({ x: f.x, z: f.z, r: 1.5 }); }
         sc(3, [{ w: 1, make: cobbleM(st, 'block', [1.5, 2.2], [0.9, 1.3], { block: true }) }], { m: 0 });
         sc(100, [{ w: 2, make: cobbleM(st, 'cobble', [0.45, 1.0], [0.18, 0.44]) }, { w: 1, make: cobbleM(st, 'rubble', [0.3, 0.55], [0.1, 0.24]) }]);
         break;
