@@ -193,6 +193,13 @@ function buildPath(def) {
       }
     }
   }
+  // a crawl that crosses a road between its ends takes the road's height across its tread, so the road
+  // keeps its own profile (Riverbed Run crosses the Coast Road)
+  if (!isRoad) for (let i = 1; i < pts.length - 1; i++) {
+    if (!Number.isNaN(fixed[i])) continue;
+    const q = nearestOnPaths(pts[i].x, pts[i].z);
+    if (q && q.path.kind === 'road' && q.d < q.path.width / 2 + 1.5) fixed[i] = q.h;
+  }
   const maxG = def.maxGrade ?? (isRoad ? (def.surface === 'paved' ? 0.1 : 0.16) : TRAIL_GRADE[def.diff]);
   const win = def.win ?? (isRoad ? (def.surface === 'paved' ? 12 : 8) : 8);
   let hs = profileFrom(pts, raw, win, maxG, fixed, !!def.closed);
@@ -343,7 +350,9 @@ function riverbedPts() {
   let x = null; for (const q of COAST_ROAD.pts) { const d = riverNearest(q.x, q.z); if (!x || d.d < x.d) x = { d: d.d, s: q.s, rs: d.s }; }
   const fallsP = riverAt(RIVER.fallsS), c0 = [pathPoint(COAST_ROAD, x.s - 52), pathPoint(COAST_ROAD, x.s + 52)]
     .sort((a, b) => Math.hypot(a.x - fallsP.x, a.z - fallsP.z) - Math.hypot(b.x - fallsP.x, b.z - fallsP.z))[0];
-  const out = [[c0.x, c0.z]], cs = x.rs + 2, mid = riverAt(x.rs - 8);
+  // (it starts at the south end of Sunrise Beach and crosses the boulder-strewn coastal flat to the
+  // coast road, crossing it where the creek comes out from under the bridge)
+  const out = [[372, -64], [356, -60], [340, -42], [c0.x, c0.z]], cs = x.rs + 2, mid = riverAt(x.rs - 8);
   out.push([(c0.x + mid.x) / 2, (c0.z + mid.z) / 2]);
   // it climbs out of the bed onto the ford's approach on the near bank (a dry, gentle spot)
   const fs = PLANTATION.fords[0], ends = [pathPoint(PLANTATION, fs - 15), pathPoint(PLANTATION, fs + 15)];
@@ -362,105 +371,60 @@ function riverbedPts() {
   out.push([(POOL.x + ex.x) / 2 + 2, (POOL.z + ex.z) / 2], [ex.x, ex.z]);
   return out;
 }
-// Basalt Garden (black): round the jagged shore of Lava Point to the lighthouse
-const BG0 = coastAt(-0.42);
-// Ember Stairs (double black): a spiral rock staircase from the summit lot to the crater rim
-const STAIR_PTS = [[SUMMIT_LOT.x, SUMMIT_LOT.z], polar(77, 2.4), polar(72, 2.66), polar(66, 2.9), polar(59, 3.12), polar(52, -2.95), polar(45, -2.82), [RIM.x, RIM.z]];
+// Basalt Garden (black): round the jagged shore of Lava Point and west along the north shore
+const BG0 = coastAt(-0.3); // (it leaves the coast road above the south shore of Lava Point)
+// Ember Stairs (double black): from the summit lot a spiral once and a half round the crater, a rock
+// shelf on the cone (inside Ember Pass Road's top hairpins), climbing to the rim pad from the west
+const STAIR_PTS = [[SUMMIT_LOT.x, SUMMIT_LOT.z], ...[
+  [74, 2.45], [72, 2.85], [72, -3.0], [72, -2.55], [71, -2.1], [69, -1.6], [67, -1.1], [65, -0.6], [63, -0.1], [62, 0.4], [61, 0.9], [58, 1.35], // (once round, outside)
+  [51, 1.8], [48, 2.3], [46, 2.8], [42, -3.05]].map(([r, a]) => polar(r, a)), [RIM.x, RIM.z]]; // (then inside, under the lot, up to the rim pad)
+// one rating per trail, the whole corridor at it (src/maps/widecrawl.js RATING); crux parts:
+// ledges, garden, steps, holes, camber (with another part), slab, notches, fin
+const X = (name, f, len = 16, o = {}) => ({ name, f, len, ...o });
 export const TRAILS = [
-  // Cliffside Ledge: the shelf under the north cliffs. The sea cliff is on the -lat side, so the
-  // corridor widens inland (+lat), cut back into the cliff. Easy line (centre): 0.12-0.16 m ledges and
-  // crawl rocks under 0.2 m (the Rally Sedan's floor is 0.25 m); hard 0.26-0.3 m; extreme 0.38-0.42 m.
+  // Cliffside Ledge (green): the shelf under the north cliffs. The sea cliff is on the -lat side, so
+  // the corridor widens inland (+lat), cut back into the cliff. Wet cliff rock, ledges and rubble.
   buildPath({ name: 'Cliffside Ledge', kind: 'trail', diff: 'green', pts: ledgePts, width: 5.8, camber: 0.05, mat: 'dirt', maxGrade: 0.17,
     cross: { k: 1, up: 0.12, down: 0.05, from: 2.4 },
-    crawl: { base: [6, 3.2], cruxes: [
-      { name: 'Shelf Steps', at: 0.12, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.12, 0.16], skew: 0.25, alt: true },
-        { line: 'hard', lat: 4.8, f: 'ledge', n: 2, top: [0.26, 0.3], skew: -0.25, alt: true },
-        { line: 'extreme', lat: 8.8, f: 'ledge', n: 2, top: [0.38, 0.42], skew: 0.2, alt: true }] },
-      { name: 'Rubble Bench', at: 0.26, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.16, every: 3 },
-        { line: 'hard', lat: 5.2, f: 'boulders', size: [0.5, 0.8], gap: 2.8, top: 0.32 }] },
-      { name: 'The Lean', at: 0.4, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.14, every: 4 },
-        { line: 'hard', lat: 5, f: 'camber', tilt: 0.18, from: 2.6, crawl: { top: 0.22, every: 3.5 } },
-        { line: 'extreme', lat: 9.2, f: 'holes', depth: 0.3 }] },
-      { name: 'Washout', at: 0.54, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'holes', depth: 0.14, every: 4 },
-        { line: 'hard', lat: 4.8, f: 'ledge', n: 3, top: [0.26, 0.3], skew: 0.3, alt: true }] },
-      { name: 'Slab Ramp', at: 0.7, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.15, every: 3.5 },
-        { line: 'hard', lat: 5, f: 'slab', h: 0.8, up: 0.3, down: 0.35, side: 0.6 },
-        { line: 'extreme', lat: 9.4, f: 'slab', h: 1.3, up: 0.45, down: 0.5, side: 0.8 }] },
-      { name: 'Boulder Bay', at: 0.86, len: 18, lanes: [
-        { line: 'easy', lat: 0, w: 6.6, f: 'boulders', size: [0.8, 1.3], gap: 2.4, top: 0.6, keep: 1.8, crawl: { top: 0.16, every: 3.2 } },
-        { line: 'hard', lat: 6.4, f: 'boulders', size: [0.6, 0.9], gap: 2.6, top: 0.38 }] },
+    crawl: { base: [6.5, 4.2], cruxes: [
+      X('Shelf Steps', 'ledges'), X('Rubble Bench', 'garden', 18), X('The Lean', 'camber+garden', 16, { side: 1 }), X('Washout', 'holes', 14),
+      X('Slab Ramp', 'slab', 18, { slab: { h: 0.8, up: 0.26, down: 0.3 } }), X('Boulder Bay', 'garden', 20), X('Root Steps', 'ledges', 18), X('Spray Rocks', 'garden', 16),
+      X('Cliff Lean', 'camber+ledges', 16, { side: 1 }), X('Gull Holes', 'holes', 14), X('Shelf Garden', 'garden', 20), X('Broken Shelf', 'ledges', 16),
+      X('Rockfall', 'garden', 18), X('Last Steps', 'ledges', 14),
     ] } }),
-  // Riverbed Run: the corridor takes in the creek floor between its valley walls, so the lines cross
-  // the low-flow channel. Easy line ledges 0.26-0.30 m, hard 0.36-0.40, extreme 0.45-0.50; it
-  // pinches back to its mouth through the Plantation ford (the road keeps its own surface).
+  // Riverbed Run (blue): the corridor takes in the creek floor between its valley walls (wet rock,
+  // creek boulders); it pinches back to its mouth through the Plantation ford (the road keeps its surface).
   buildPath({ name: 'Riverbed Run', kind: 'trail', diff: 'blue', pts: riverbedPts(), width: 5.4, mat: 'river', win: 2, maxGrade: 0.26,
-    cross: { k: 1, up: 0.22, down: 0.12, from: 2.4 },
-    crawl: { base: [5, 5], cruxes: [
-      { name: 'Boulder Run', s: 36, len: 16, lanes: [
-        { line: 'easy', lat: 0, w: 5.6, f: 'boulders', size: [0.6, 0.9], gap: 2.4, top: 0.5, keep: 1.75, crawl: { top: 0.24, every: 2.8 } },
-        { line: 'hard', lat: 5.0, w: 3.6, f: 'boulders', size: [0.6, 0.9], gap: 2.6, top: 0.4 },
-        { line: 'extreme', lat: -5.0, w: 3.6, f: 'boulders', size: [0.8, 1.1], gap: 2.2, top: 0.48 }] },
-      { name: 'Creek Steps', s: 66, len: 15, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.26, 0.3], skew: 0.3, alt: true },
-        { line: 'hard', lat: -4.8, w: 3.8, f: 'ledge', n: 2, top: [0.36, 0.4], skew: -0.3, alt: true },
-        { line: 'extreme', lat: 4.8, w: 3.8, f: 'ledge', n: 2, top: [0.45, 0.5], skew: 0.25, alt: true }] },
-      { name: 'Undercut Bank', s: 131, len: 12, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.26, every: 2.6 },
-        { line: 'hard', lat: 4.8, w: 3.8, f: 'camber', tilt: 0.22, from: 2.4, crawl: { top: 0.3, every: 3 } },
-        { line: 'extreme', lat: -4.8, w: 3.8, f: 'holes', depth: 0.42 }] },
+    cross: { k: 0.6, up: 0.12, down: 0.08, from: 2.4 }, // (the creek bed is narrow between steep valley walls: the corridor stays flatter across than the ground)
+    crawl: { base: [5.5, 5.5], cruxes: [
+      X('Delta Boulders', 'garden', 18, { s: 30 }), X('Channel Rocks', 'notches', 10, { s: 103 }),
+      X('Boulder Run', 'garden', 18, { s: 123, garden: { dense: 0.8 } }), X('Creek Steps', 'ledges', 15, { s: 153 }), X('Ford Rocks', 'garden', 12, { s: 188 }),
+      X('Undercut Bank', 'camber+garden', 12, { s: 214, side: 1 }), X('Pool Steps', 'ledges', 12, { s: 234 }),
     ] } }),
-  // Basalt Garden: down off the coast road onto the shore, north along the lava shore, round the tip
-  // of Lava Point and back up its north flank to the lighthouse. The sea is on the +lat side, so the
-  // corridor widens inland (-lat). Easy line (centre) ledges 0.26-0.32 m, hard 0.38-0.42, extreme
-  // 0.48-0.52; ledges skewed so they can (and on the easy line should) be taken at an angle.
+  // Basalt Garden (black): down off the coast road onto the shore, north along the lava shore, round
+  // the tip of Lava Point (below the lighthouse) and west along the north shore under the coast road,
+  // back up to it short of the Fern Gully junction. The sea is on the +lat side, so the corridor
+  // widens inland (-lat). Jagged basalt: boulder gardens, broken ledges, lava tubes.
   buildPath({ name: 'Basalt Garden', kind: 'trail', diff: 'black', width: 5.4, mat: 'basalt',
-    pts: [[BG0.x, BG0.z], [332, -154], [350, -172], [364, -196], [371, -222], [367, -246], [355, -264], [336, -273], [315, -270], [300, -258], [302, -242], [318, -236], [LIGHTHOUSE.x, LIGHTHOUSE.z]], end: { pad: LIGHTHOUSE }, minH: 2.2, maxGrade: 0.27,
+    pts: [[BG0.x, BG0.z], [346, -112], [360, -134], [360, -156], [350, -172], [364, -196], [371, -222], [367, -246], [355, -264], [336, -273], [315, -274], [290, -275], [262, -285], [235, -298], [208, -313], [185, -318], [173, -293]], minH: 2.2, maxGrade: 0.27,
     cross: { k: 1, up: 0.14, down: 0.08, from: 2.4 },
-    crawl: { base: [3.6, 6], open: [46, 200], cruxes: [
-      { name: 'Basalt Steps', at: 0.25, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.28, 0.32], skew: 0.32, alt: true },
-        { line: 'hard', lat: -5.4, f: 'ledge', n: 2, top: [0.38, 0.42], skew: -0.22, alt: true },
-        { line: 'extreme', lat: -10, f: 'ledge', n: 3, top: [0.48, 0.52], skew: 0.15, alt: true }] },
-      { name: 'The Garden', at: 0.34, len: 18, lanes: [
-        { line: 'easy', lat: 0, w: 7.6, f: 'boulders', size: [0.9, 1.5], gap: 2.2, top: 0.75, keep: 1.75, crawl: { top: 0.28, every: 2.6 } },
-        { line: 'hard', lat: -6.6, f: 'boulders', size: [0.8, 1.3], gap: 2.5, top: 0.42 },
-        { line: 'extreme', lat: -11, f: 'boulders', size: [1.0, 1.5], gap: 2.2, top: 0.52 }] },
-      { name: 'Tide Shelf', at: 0.43, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.28, every: 2.4 },
-        { line: 'hard', lat: -6, f: 'camber', tilt: 0.26, from: 3, crawl: { top: 0.3, every: 3 } },
-        { line: 'extreme', lat: -10.4, f: 'holes', depth: 0.5 }] },
-      { name: 'Lava Tubes', at: 0.53, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'notch', top: 0.32, gap: 1.2, every: 5.5 },
-        { line: 'hard', lat: -5.8, f: 'holes', depth: 0.42, crawl: { top: 0.32, every: 3.2 } },
-        { line: 'extreme', lat: -10.2, f: 'slab', h: 1.2, up: 0.42, down: 0.5, side: 0.8 }] },
-      { name: 'Point Ledges', at: 0.64, len: 14, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.28, 0.32], skew: -0.3, alt: true },
-        { line: 'hard', lat: -5.2, f: 'ledge', n: 2, top: [0.38, 0.42], skew: 0.35, alt: true }] },
-      { name: 'Lighthouse Climb', at: 0.86, len: 15, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.26, 0.3], skew: 0.25, alt: true },
-        { line: 'hard', lat: 5.2, f: 'ledge', n: 2, top: [0.38, 0.42], skew: -0.25, alt: true },
-        { line: 'extreme', lat: 9.6, f: 'boulders', size: [0.9, 1.3], gap: 2.3, top: 0.5 }] },
+    crawl: { base: [4.4, 6.5], cruxes: [
+      X('Basalt Steps', 'ledges', 16), X('The Garden', 'garden', 18), X('Tide Shelf', 'camber+garden', 16, { side: -1 }), X('Lava Tubes', 'holes', 14),
+      X('Point Ledges', 'ledges', 14), X('Clinker', 'notches', 14), X('Pressure Ridge', 'slab', 16, { slab: { h: 0.9, up: 0.3, down: 0.34 } }), X('Blowhole Rocks', 'garden', 18),
+      X('Lighthouse Steps', 'ledges', 15), X('Spatter Field', 'garden', 18), X('Cooling Cracks', 'notches', 14), X('Shore Ledges', 'ledges', 16), X('Last Garden', 'garden', 16),
     ] } }),
-  // Ember Stairs: three flights of step-ups, each band split into lanes side by side across the whole
-  // corridor: the easy lane 0.06 m under the band's rise and never over 0.36 m (0.26-0.36 m faces,
-  // the rest a ramp behind), the hard lane the full rise (0.32-0.45), the extreme lane a 0.12 m lip proud of the
-  // tread (0.44-0.57); the hard and extreme lanes swap sides from flight to flight. Big rocks lock
-  // each band's ends.
-  buildPath({ name: 'Ember Stairs', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'rock', pts: STAIR_PTS, start: { pad: SUMMIT_LOT }, end: { pad: RIM }, win: 4, maxGrade: 0.3,
-    steps: [24, 31, 38, 52, 59, 66, 80, 86.5, 93].map((s, k) => ({ s, rise: [0.32, 0.36, 0.4, 0.4, 0.42, 0.44, 0.44, 0.45, 0.45][k], depth: 3.0 })),
+  // Ember Stairs (double black): a rock staircase to the crater rim, every step band split into
+  // pieces with different faces across the whole corridor (0.44-0.54 m), big rocks locking each
+  // band's ends; rock gardens and broken ledges on the treads between the flights.
+  buildPath({ name: 'Ember Stairs', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'rock', pts: STAIR_PTS, start: { pad: SUMMIT_LOT }, end: { pad: RIM }, win: 8, maxGrade: 0.2, // (graded gentler than the cone: the climbs are the step bands, not a 30% ramp)
+    steps: [33, 40, 47, 115, 122, 129, 136, 207, 214, 221, 302, 309, 316, 428, 435, 442, 449].map((s, k) => ({ s, rise: [0.46, 0.5, 0.52, 0.46, 0.48, 0.5, 0.52][k % 7], depth: 3.0 })),
     cross: { k: 0.3, up: 0.1, down: 0.1, from: 2.4 },
-    crawl: { base: [4.5, 4.5], ends: 6, cruxes: [
-      { name: 'Lower Flight', s: 31.5, len: 19, lanes: [
-        { line: 'easy', lat: 0, w: 4, less: 0.06, max: 0.36 }, { line: 'hard', lat: 4.4, w: 4 }, { line: 'extreme', lat: -4.4, w: 4, lip: 0.12 }] },
-      { name: 'Middle Flight', s: 59.5, len: 19, lanes: [
-        { line: 'easy', lat: 0, w: 4, less: 0.06, max: 0.36 }, { line: 'hard', lat: -4.4, w: 4 }, { line: 'extreme', lat: 4.4, w: 4, lip: 0.12 }] },
-      { name: 'Top Flight', s: 81.5, len: 13, lanes: [
-        { line: 'easy', lat: 0, w: 4, less: 0.06, max: 0.36 }, { line: 'hard', lat: 4.4, w: 4 }, { line: 'extreme', lat: -4.4, w: 4, lip: 0.12 }] },
+    crawl: { base: [5.5, 5.5], ends: 6, cruxes: [
+      X('Lower Flight', 'steps', 22, { s: 40 }), X('Cinder Garden', 'garden', 18, { s: 66 }), X('Lava Teeth', 'notches', 14, { s: 88 }),
+      X('Second Flight', 'steps', 30, { s: 125 }), X('Broken Shelf', 'ledges', 16, { s: 160 }), X('The Lean', 'camber+garden', 16, { s: 185, side: 1 }),
+      X('Third Flight', 'steps', 22, { s: 214 }), X('Ash Garden', 'garden', 18, { s: 245 }), X('Scoria Ledges', 'ledges', 16, { s: 272 }),
+      X('Fourth Flight', 'steps', 22, { s: 309 }), X('Clinker Field', 'garden', 18, { s: 340 }), X('Rim Notches', 'notches', 14, { s: 368 }),
+      X('Crater Lean', 'camber+ledges', 16, { s: 395, side: -1 }), X('Top Flight', 'steps', 30, { s: 438 }),
     ] } }),
 ];
 // wide crawls: corridor widths, lines, cruxes (src/maps/widecrawl.js); the shoulder is where the corridor edge fades into the ground
@@ -523,13 +487,13 @@ const RELIEF = {
 };
 const bump = (d, r) => (d >= r ? 0 : (1 - (d / r) ** 2) ** 2);
 
-// wide crawls (src/maps/widecrawl.js): filler boulders in the open corridor (never on a line) and
-// rocks along its edges, by difficulty
-const WIDE = {
-  green:  { fill: { every: 9, size: [0.3, 0.7], top: 0.3 }, edge: { every: 4.5, size: [0.5, 1.2] }, embed: { every: 3.2, size: [0.3, 0.6], proud: [0.05, 0.12] } },
-  blue:   { fill: { every: 4.5, size: [0.5, 1.1], top: 0.5 }, edge: { every: 3.6, size: [0.6, 1.4] }, embed: { every: 2.2, size: [0.35, 0.85], proud: [0.07, 0.18] } },
-  black:  { fill: { every: 2.6, size: [0.7, 1.5], top: 0.8 }, edge: { every: 3.0, size: [0.7, 1.7] }, embed: { every: 1.8, size: [0.4, 1.0], proud: [0.1, 0.25] } },
-  dblack: { fill: { every: 2.6, size: [0.8, 1.6], top: 0.85 }, edge: { every: 3.0, size: [0.8, 1.8] }, embed: { every: 2.0, size: [0.4, 1.0], proud: [0.1, 0.22] } },
+// wide crawls (src/maps/widecrawl.js): embedded relief (low rock domes) over the corridor, by rating; never
+// over 0.22 m proud, so a dome under the belly doesn't hang the axle housings (the Cruiser's clear 0.26-0.28 m)
+const WIDE_EMBED = {
+  green:  { every: 2.2, size: [0.35, 0.85], proud: [0.07, 0.18] },
+  blue:   { every: 1.8, size: [0.4, 1.0], proud: [0.08, 0.2] },
+  black:  { every: 1.6, size: [0.45, 1.0], proud: [0.1, 0.22] },
+  dblack: { every: 1.5, size: [0.5, 1.1], proud: [0.1, 0.22] },
 };
 const MUD_SINK_J = 0.3, MUD_RUTS = 0.06; // (old ruts baked into the floor; src/mud.js adds the live ones)
 // basalt: the old lava flow round Lava Point (dark rock, boulder fields)
@@ -638,7 +602,7 @@ function bake() {
               surf -= calm * 0.11 * (0.7 + 0.6 * fbm(x * 0.11 - 4, z * 0.11 + 8, 2)) * (bump(Math.abs(cc.lat - 0.85), 0.6) + bump(Math.abs(cc.lat + 0.85), 0.6));
             } else surf += lumps(x, z, 0.025); // sand
           } else {
-            const ends = smooth(0, 12, Math.min(cc.s, q.length - cc.s)), rl = RELIEF[q.diff];
+            const ends = onRoadTread ? 0 : smooth(0, 12, Math.min(cc.s, q.length - cc.s)), rl = RELIEF[q.diff]; // (no crawl relief on a road's tread: a crawl crossing a road leaves it smooth)
             const rough = { green: 0.14, blue: 0.22, black: 0.28, dblack: 0.16 }[q.diff];
             surf += fbm(x * 0.45, z * 0.45, 2) * rough * ends + lumps(x, z, rl.lumps) * ends;
             if (rl.ruts) surf -= rl.ruts * (0.65 + 0.7 * fbm(x * 0.11 - 4, z * 0.11 + 8, 2)) * (bump(Math.abs(cc.lat - 0.82), 0.62) + bump(Math.abs(cc.lat + 0.82), 0.62)) * ends;
@@ -689,10 +653,12 @@ function bake() {
             else mat = n > 0.4 ? MAT.GRAVEL : MAT.ROCK;
             if (RELIEF[p.diff].ruts) tone = Math.max(tone, Math.round(clamp((bump(Math.abs(best.lat - 0.82), 0.62) + bump(Math.abs(best.lat + 0.82), 0.62)) * 0.55, 0, 1) * 255 * ends));
             if (p.wide) {
-              // the easy line is worn lighter than the corridor round it; the cruxes' slabs and shelves are bare rock
-              if (shapeAt(p, best.s, best.lat).rock) mat = MAT.ROCK;
-              const wear = 1 - smooth(1.1, 2.4, Math.abs(best.lat));
-              tone = Math.round(lerp(Math.max(tone, 70), tone * 0.55, wear));
+              // the cruxes' slabs and shelves are bare rock; wet black earth between the rocks of the
+              // gardens and round the holes (no lighter worn line: there is no one line)
+              const sh = shapeAt(p, best.s, best.lat);
+              if (sh.rock) mat = MAT.ROCK;
+              else if (sh.zone === 'garden' || sh.zone === 'holes') { mat = n > 0.25 ? MAT.ROCK : MAT.DIRT; tone = Math.max(tone, 170); }
+              else tone = Math.max(tone, 70);
             }
           }
         }
@@ -840,12 +806,14 @@ export function generateRocks() {
   // scattered boulders keep their whole width (plus 0.6 m) off every road and crawl
   const offPath = (x, z, size, flat, embed) => { if (clearOfPaths(x, z, size * 1.3 + 0.6)) boulder(x, z, size, flat, embed); };
   const onRoadCell = (x, z) => { const ix = clamp(Math.round((x + SIZE / 2) / CELL), 0, RES), iz = clamp(Math.round((z + SIZE / 2) / CELL), 0, RES), id = GRID.path[ix * N1 + iz]; return id >= 0 && id < ROADS.length; };
+  // a road cell within m of (x, z) (keeps whole crawl rocks off the roads)
+  const nearRoad = (x, z, m) => { for (let dx = -m; dx <= m; dx += CELL) for (let dz = -m; dz <= m; dz += CELL) if (dx * dx + dz * dz <= m * m && onRoadCell(x + dx, z + dz)) return true; return false; };
   for (const t of TRAILS) {
     if (t.wide) { // (each wide crawl draws from its own stream)
       const K = rockKit(rng(9150 + TRAILS.indexOf(t)), heightAt), Rw = rng(9160 + TRAILS.indexOf(t));
       // step-up bands across a wide staircase (one slab per lane), the tread grade taken before each step
       if (t.steps) for (const st of t.steps) wideStep(t, st, (pathPoint(t, st.s - 1).h - pathPoint(t, st.s - 3).h) / 2, K, Rw, rocks, heightAt);
-      wideRocks(t, K, Rw, { stepCap, grade, heightAt, skip: (x, z) => inWater(x, z) || onRoadCell(x, z), spec: WIDE[t.diff] });
+      wideRocks(t, K, Rw, { stepCap, grade, heightAt, skip: (x, z) => inWater(x, z) || onRoadCell(x, z), nearRoad });
       for (const r of K.rocks) rocks.push(r);
       continue;
     }
@@ -926,7 +894,7 @@ export function generateRocks() {
     const nearLedge = (x, z) => ledges.some((r) => Math.hypot(r.x - x, r.z - z) < 4.2);
     if (t.wide) {
       const Rw = rng(9170 + TRAILS.indexOf(t)), Ew = rockKit(rng(9180 + TRAILS.indexOf(t)), heightAt);
-      wideRelief(t, Ew, Rw, WIDE[t.diff].embed, { skip: (x, z) => nearLedge(x, z) || inWater(x, z) });
+      wideRelief(t, Ew, Rw, WIDE_EMBED[t.diff], { skip: (x, z) => nearLedge(x, z) || inWater(x, z) || onRoadCell(x, z) });
       // rubble just outside the corridor edges
       for (let s = 6; s < t.length - 4; s += rl.rubble * (0.6 + Rw() * 0.8)) {
         const sd = Rw() < 0.5 ? -1 : 1, { left, right } = t.halfWidthAt(s), p = pathPoint(t, s), lat = sd * ((sd > 0 ? left : right) + 0.7 + Rw() * 3.2);

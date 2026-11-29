@@ -268,7 +268,7 @@ export function buildMarkers(scene) {
     pts.forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 0.55, z); posts.setMatrixAt(i, m4); m4.makeTranslation(x, y + 1.2, z); tops.setMatrixAt(i, m4); });
     scene.add(posts, tops);
   }
-  scene.add(...linePosts(postG));
+  const lp = linePosts(postG); if (lp.length) scene.add(...lp); // (none since the wide crawls lost their lines: one rating per trail)
   // gates + signposts at both trail ends (order: start0, end0, start1, end1, ... as main.js expects)
   const gates = [];
   for (const t of TRAILS) for (const atEnd of [false, true]) {

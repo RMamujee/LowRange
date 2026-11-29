@@ -236,23 +236,16 @@ export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = [
       .setFriction(1.0).setCollisionGroups(GROUP_WORLD)
   );
   const rockHandles = new Set();
-  let shared = null; // embedded rocks (hundreds of small hulls) share one fixed body
+  // every rock is a fixed convex hull: they all hang off one fixed body (thousands of rocks, one
+  // body; each hull is still its own collider, posed relative to the body at the origin, so contacts
+  // and the static hold's per-collider anchors are as with a body per rock)
+  let shared = null;
   for (const r of rocks) {
-    if (r.embed) {
-      const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(r.pts));
-      if (!desc) continue;
-      shared ||= world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-      desc.setTranslation(r.x, r.y, r.z).setRotation({ x: 0, y: Math.sin(r.rotY / 2), z: 0, w: Math.cos(r.rotY / 2) });
-      rockHandles.add(world.createCollider(desc.setFriction(1.0).setCollisionGroups(GROUP_WORLD), shared).handle);
-      continue;
-    }
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()
-      .setTranslation(r.x, r.y, r.z)
-      .setRotation({ x: 0, y: Math.sin(r.rotY / 2), z: 0, w: Math.cos(r.rotY / 2) }));
     const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(r.pts));
     if (!desc) continue;
-    const c = world.createCollider(desc.setFriction(1.0).setCollisionGroups(GROUP_WORLD), body);
-    rockHandles.add(c.handle);
+    shared ||= world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    desc.setTranslation(r.x, r.y, r.z).setRotation({ x: 0, y: Math.sin(r.rotY / 2), z: 0, w: Math.cos(r.rotY / 2) });
+    rockHandles.add(world.createCollider(desc.setFriction(1.0).setCollisionGroups(GROUP_WORLD), shared).handle);
   }
   for (const t of trees) {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.x, t.y + 1.5, t.z));
