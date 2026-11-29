@@ -934,10 +934,30 @@ function landmarkRocks(rocks, R) {
     rocks.push({ x, y: y0 + h - 0.1, z, rotY: R() * 6.28, pts: cap, landmark: 'hoodoo' });
   }
 }
+// distance (m) from a road's centre line
+function roadDist(q, x, z) {
+  let b = Infinity;
+  for (let i = 1; i < q.pts.length; i++) {
+    const a = q.pts[i - 1], c = q.pts[i], ex = c.x - a.x, ez = c.z - a.z, L2 = ex * ex + ez * ez || 1;
+    if (Math.abs(x - a.x) > 60 && Math.abs(x - c.x) > 60) continue;
+    const k = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / L2));
+    b = Math.min(b, Math.hypot(x - a.x - ex * k, z - a.z - ez * k));
+  }
+  return b;
+}
 export function generateRocks() {
   const R = rng(9100);
   const { rocks, boulder } = rockKit(R, heightAt);
   crawlRocks(rocks, rng(9200));
+  // no crawl rock standing on a graded road: where a crawl's corridor meets a road the path grid labels
+  // the shared cells as the crawl, so its rock could land on the road's edge (four on the Basin Loop at
+  // Goblin Reef's end, 0.16-0.51 m proud). Dropped after the fact, so no random stream moves.
+  for (let i = rocks.length - 1; i >= 0; i--) {
+    const r = rocks[i], g = heightAt(r.x, r.z);
+    let top = -Infinity, bot = Infinity; for (let k = 1; k < r.pts.length; k += 3) { top = Math.max(top, r.y + r.pts[k]); bot = Math.min(bot, r.y + r.pts[k]); }
+    if (r.overhead || top < g + 0.1 || bot > g + 0.3) continue;
+    if (ROADS.some((q) => roadDist(q, r.x, r.z) < q.width / 2 - 0.2)) rocks.splice(i, 1);
+  }
   landmarkRocks(rocks, rng(9400));
   // scattered boulders on the desert floor and under the cliffs (none on the sand or the lake)
   for (let i = 0, n = 0; i < 6000 && n < 520; i++) {
