@@ -1,6 +1,7 @@
 // Named spawn points for the current map (BeamNG-style: open the map, pick a point, drive from there).
-// Everything is derived from the map data in src/terrain.js: the trailhead / default spawn, BOTH ends
-// of every trail (a few metres outside the gate, facing in, so driving forward starts a run), every
+// Everything is derived from the map data in src/terrain.js: the trailhead / default spawn, both ends
+// of every trail (its start: a few metres outside the start gate, facing in, so driving forward starts
+// a run; its finish: a few metres past the finish gate, facing on out; src/trail_lookup.js runEnds), every
 // Gauntlet stage gate plus the summit and the bypass track, the start, section gates and finish of
 // each Gauntlet side course, and on the race track the grid, every checkpoint (facing the racing
 // direction) and the paddock.
@@ -12,6 +13,7 @@
 // is clear; one that can't be made safe is skipped with a console warning. Deterministic: same map
 // data, same list. No three.js and no DOM, so Node tests use it as is.
 import { MAP, MAP_ID, SIZE, SPAWN, TRAILS, ROADS, COURSES, CHECKPOINTS, TRACK, PROPS, DIFF, MAT, heightAt, surfaceAt, materialAt, pathPoint } from './terrain.js';
+import { runEnds, GATE_R } from './trail_lookup.js';
 
 // Footprint checked under a spawn: covers the longest rig (6.4 m) with a margin.
 export const FOOT = { hl: 3.5, hw: 1.35, margin: 0.35 };
@@ -190,29 +192,32 @@ function candidates() {
     return C;
   }
   TRAILS.forEach((t, i) => {
-    // Trail gates sit 3 m in from each end with radius width/2 + 2.5 (main.js updateTrails). The
-    // spawn goes just outside, facing the gate, so driving forward enters it and starts the run.
+    // Trail gates sit 3 m in from each end with radius width/2 + 2.5 (main.js updateTrails); trails run
+    // one way (src/trail_lookup.js runEnds). The start spawn goes just outside the start gate, facing
+    // it, so driving forward enters it and starts the run; the finish spawn just outside the finish
+    // gate, facing away from it (on out of the trail, as a course's finish spawn does).
     // Trails start on a road, often at an angle, so the spot is searched on a fan behind the
     // trail mouth: straight back first, then swinging out to either side and further away.
-    const R = t.width / 2 + 2.5, id = slug(t.name);
+    const R = t.width / 2 + GATE_R, id = slug(t.name), ends = runEnds(t);
     for (const end of [0, 1]) {
-      const g = pathPoint(t, end ? t.length - 3 : 3), m = pathPoint(t, end ? t.length : 0);
+      const g = end ? ends.finish : ends.start, m = pathPoint(t, end ? t.length : 0);
       const ox = end ? m.tx : -m.tx, oz = end ? m.tz : -m.tz; // pointing out of the trail
       const fan = [];
       for (const d of [R + 2.5, R + 4, R + 5.5, R + 7, R + 9]) for (const deg of [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90]) {
         const a = (deg * Math.PI) / 180, dx = ox * Math.cos(a) - oz * Math.sin(a), dz = ox * Math.sin(a) + oz * Math.cos(a);
         const x = g.x + dx * d, z = g.z + dz * d;
-        const yaw = yawOf(g.x - x, g.z - z);
+        const yaw = yawOf(end ? x - g.x : g.x - x, end ? z - g.z : g.z - z);
         fan.push({ x, z, yaw, gate: m, cost: d + Math.abs(deg) * 0.08 + flatness(x, z, yaw) });
       }
       // and the road the trail meets, every metre within reach of the gate
       for (const r of ROADS) for (let s = 0; s <= r.length; s += 1) {
         const p = pathPoint(r, s), d = Math.hypot(p.x - g.x, p.z - g.z);
-        if (d > R + 1.5 && d < R + 14) { const yaw = yawOf(g.x - p.x, g.z - p.z); fan.push({ x: p.x, z: p.z, yaw, gate: m, cost: d + 4 + flatness(p.x, p.z, yaw) }); }
+        if (d > R + 1.5 && d < R + 14) { const yaw = yawOf(end ? p.x - g.x : g.x - p.x, end ? p.z - g.z : g.z - p.z); fan.push({ x: p.x, z: p.z, yaw, gate: m, cost: d + 4 + flatness(p.x, p.z, yaw) }); }
       }
       fan.sort((p, q) => p.cost - q.cost);
-      add({ id: `${id}-${end ? 'end' : 'start'}`, name: `${t.name}: ${end ? 'far end' : 'start'}`, short: t.name.toUpperCase(), tag: end ? 'FAR END' : 'START',
-        kind: 'trail', group: t.diff, diff: t.diff, trail: i, end, pose: (k) => fan[k] ?? null });
+      add({ id: `${id}-${end ? 'end' : 'start'}`, name: `${t.name}: ${end ? 'finish' : 'start'}`, short: t.name.toUpperCase(), tag: end ? 'FINISH' : 'START',
+        kind: 'trail', group: t.diff, diff: t.diff, trail: i, end, pose: (k) => fan[k] ?? null,
+        ...(end ? { note: `${DIFF[t.diff].label}. Past the finish gate: the run starts at the other end` } : {}) });
     }
   });
   return C;
@@ -237,7 +242,7 @@ function approachClear(p, obstacles, hw = FOOT.hw + 0.2) {
 }
 
 // trail gates (for the "don't spawn inside a gate" rule)
-const GATES = TRAILS.length === 1 && TRAILS[0].stages ? [] : TRAILS.flatMap((t) => [pathPoint(t, 3), pathPoint(t, t.length - 3)].map((p) => ({ x: p.x, z: p.z, r: t.width / 2 + 2.5 })));
+const GATES = TRAILS.length === 1 && TRAILS[0].stages ? [] : TRAILS.flatMap((t) => { const e = runEnds(t); return [e.start, e.finish].map((p) => ({ x: p.x, z: p.z, r: t.width / 2 + GATE_R })); });
 
 export const GROUP_LABEL = { start: MAP_ID === 'race' ? 'START' : 'TRAILHEAD', places: 'PLACES', green: DIFF.green.label.toUpperCase() + ' TRAILS', blue: DIFF.blue.label.toUpperCase() + ' TRAILS', black: DIFF.black.label.toUpperCase() + ' TRAILS', dblack: DIFF.dblack.label.toUpperCase() + ' TRAILS', stages: 'STAGES', checkpoints: 'CHECKPOINTS' };
 for (const K of COURSES) GROUP_LABEL[`course-${K.id}`] = K.name.toUpperCase(); // one group per side course

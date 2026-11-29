@@ -6,7 +6,7 @@
 //    the start gate (The Gauntlet and its side courses) is, and a damaged truck there goes back to that
 //    trail's start, upright, at rest, with zero damage, at the same pose Y uses;
 //  - after finishing the trail, or picking another spawn point, the trail start is forgotten;
-//  - every trail start (both ends of a gate trail, every course start) takes a settled truck.
+//  - every trail start (a gate trail's start: trails run one way; every course start) takes a settled truck.
 // Placement is checked as test/spawns.mjs checks spawn points: 3 s on the parking brake in neutral.
 // usage: MAP=park|race|crawl|jungle|desert node test/respawn.mjs [rigs=taco,lc70]   (no MAP: all five)
 import { spawnSync } from 'node:child_process';
@@ -115,45 +115,45 @@ if (check(!!pick, 'the map has a spawn point besides the default')) {
 
 // 3-5: started a crawl, then finished it / picked a spawn point
 if (!isCrawl && !isRace && T.TRAILS.length) {
-  const cases = T.TRAILS.map((t, i) => ({ t, i, from: 0 }));
-  cases.push({ t: T.TRAILS.at(-1), i: T.TRAILS.length - 1, from: 1 }); // and one from its far end
-  for (const { t, i, from } of cases) {
-    const at = (d) => { const p = T.pathPoint(t, from ? t.length - d : d); return { x: p.x, y: T.heightAt(p.x, p.z) + 0.9, z: p.z }; };
+  // (trails run one way, from their start gate: src/trail_lookup.js runEnds)
+  const cases = T.TRAILS.map((t, i) => ({ t, i }));
+  for (const { t, i } of cases) {
+    const at = (d) => { const p = T.pathPoint(t, d); return { x: p.x, y: T.heightAt(p.x, p.z) + 0.9, z: p.z }; };
     plan.spawned(pick);
-    plan.runStarted(i, from); // the truck in the gate (main.js updateTrails)
+    plan.runStarted(i); // the truck in the start gate (main.js updateTrails)
     plan.update(at(3)); plan.update(at(6));
-    check(plan.target().kind === 'spawn', `${t.name} (from ${from ? 'far end' : 'start'}): through the gate but only 6 m in: not started yet, Backspace still goes to ${pick.name}`);
+    check(plan.target().kind === 'spawn', `${t.name}: through the gate but only 6 m in: not started yet, Backspace still goes to ${pick.name}`);
     const d = Math.min(30, t.length / 2);
     for (let s = 6; s <= d; s += 1) plan.update(at(s));
-    const tg = plan.target(), want = R.trailStart(t, from);
-    check(tg.kind === 'crawl' && tg.trail === i && tg.from === from, `${t.name}: ${d.toFixed(0)} m in, the run is a started crawl`);
-    // Y's pose (main.js restartTrail before this change): pathPoint 7 m in, facing along
-    const p7 = T.pathPoint(t, from ? t.length - 7 : 7), yawY = from ? Math.atan2(p7.tx, p7.tz) : Math.atan2(-p7.tx, -p7.tz);
+    const tg = plan.target(), want = R.trailStart(t);
+    check(tg.kind === 'crawl' && tg.trail === i, `${t.name}: ${d.toFixed(0)} m in, the run is a started crawl`);
+    // Y's pose (main.js restartTrail): pathPoint 7 m in, facing along
+    const p7 = T.pathPoint(t, 7), yawY = Math.atan2(-p7.tx, -p7.tz);
     check(Math.hypot(want.x - p7.x, want.z - p7.z) < 1e-6 && Math.abs(want.yaw - yawY) < 1e-9, `${t.name}: the start pose is Y's restart pose`);
     const car = wreck(spec, def.x + 2, def.z + 2); // (where it is wrecked doesn't matter: the plan already has the crawl; a bog cushions a drop)
     check(!healthy(car), `${t.name}: the truck is damaged before Backspace`);
     const b = backspace(plan, car, spec);
     check(b.tg.kind === 'crawl' && Math.hypot(b.pose.x - want.x, b.pose.z - want.z) < 1e-6, `${t.name}: Backspace goes to the trail's start`);
-    settled(b.car, want, `${spec.id} back at the start of ${t.name}${from ? ' (far end)' : ''}`);
+    settled(b.car, want, `${spec.id} back at the start of ${t.name}`);
     b.car.destroy();
     // finish: forgotten
     plan.finished({ trail: i });
     check(plan.target().kind === 'spawn' && plan.target().sp === pick, `${t.name}: after the finish, Backspace goes to ${pick.name} again`);
     // started again, then a spawn point: forgotten
-    plan.runStarted(i, from); for (let s = 3; s <= d; s += 1) plan.update(at(s));
+    plan.runStarted(i); for (let s = 3; s <= d; s += 1) plan.update(at(s));
     const other = list.find((s) => s !== pick && !s.default) || def;
     plan.spawned(other);
     check(plan.target().kind === 'spawn' && plan.target().sp === other, `${t.name}: started, then the spawn point "${other.name}": Backspace goes there`);
   }
   // a gate tripped from the road: the truck never gets into the corridor
   const t = T.TRAILS[0], g = T.pathPoint(t, 3), m = T.pathPoint(t, 0);
-  plan.spawned(pick); plan.runStarted(0, 0);
+  plan.spawned(pick); plan.runStarted(0);
   for (let k = 0; k <= 30; k++) { const x = m.x - m.tx * k, z = m.z - m.tz * k; plan.update({ x, y: T.heightAt(x, z), z }); }
   plan.update({ x: g.x, y: g.h, z: g.z });
   check(plan.target().kind === 'spawn', `${t.name}: in the gate and back out onto the road: not a start`);
   // the finish of another trail does not forget this one
   if (T.TRAILS.length > 1) {
-    plan.runStarted(0, 0); for (let s = 3; s <= 30; s += 1) { const p = T.pathPoint(t, s); plan.update({ x: p.x, y: p.h, z: p.z }); }
+    plan.runStarted(0); for (let s = 3; s <= 30; s += 1) { const p = T.pathPoint(t, s); plan.update({ x: p.x, y: p.h, z: p.z }); }
     plan.finished({ trail: 1 });
     check(plan.target().kind === 'crawl' && plan.target().trail === 0, `finishing ${T.TRAILS[1].name} keeps ${t.name} as the crawl to go back to`);
   }
@@ -202,7 +202,7 @@ if (isCrawl) {
 
 // every trail start takes a settled truck, every rig
 const starts = isRace ? [] : isCrawl ? [T.TRAILS[0], ...T.COURSES].map((C) => ({ name: C.name, pose: R.trailStart(C) }))
-  : T.TRAILS.flatMap((t) => [0, 1].map((e) => ({ name: `${t.name}${e ? ' (far end)' : ''}`, pose: R.trailStart(t, e) })));
+  : T.TRAILS.map((t) => ({ name: t.name, pose: R.trailStart(t) }));
 for (const id of rigs) {
   const sp = VEHICLES.find((v) => v.id === id);
   for (const s of starts) { const car = place(sp, s.pose); settled(car, s.pose, `${id} at the start of ${s.name}`); car.destroy(); }

@@ -65,7 +65,7 @@ for (const map of maps) {
       const g = window.__game, T = window.__T, crawl = g.map === 'crawl', t = T.TRAILS[0];
       const sp = crawl ? g.spawns.find((q) => q.kind === 'stage' && q.stage === 1) : g.spawns.find((q) => q.kind === 'trail' && q.trail === 0 && q.end === 0);
       g.spawnAt(sp);
-      const s0 = crawl ? t.stages[0].gateS - 4 : 0, start = window.__R.trailStart(t, 0);
+      const s0 = crawl ? t.stages[0].gateS - 4 : 0, start = window.__R.trailStart(t);
       return { name: t.name, sp: sp.name, s0, start };
     });
     await wait(page, 1500);

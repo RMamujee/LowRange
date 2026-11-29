@@ -496,7 +496,7 @@ if (MAP_ID === 'desert') {
 for (const g of Object.values(markers.groups)) {
   const e = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(g.m));
   const t = g.sign && points.filter((p) => p.kind === 'trail-end' && p.trail === g.sign.title).sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
-  if (t && Math.hypot(t.x - e.x, t.z - e.z) < 25) g.name = g.name.replace(/ \d+$/, '') + ` (${t.end === 'start' ? 'start' : 'far end'})`;
+  if (t && Math.hypot(t.x - e.x, t.z - e.z) < 25) g.name = g.name.replace(/ \d+$/, '') + ` (${t.end === 'start' ? 'start' : 'finish'})`;
 }
 const spawnWarn = [];
 const spawns = buildSpawnPoints({ rocks, trees, warn: (m) => spawnWarn.push(m) });

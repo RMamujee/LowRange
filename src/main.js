@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { generateRocks, generateTrees, buildTerrainPhysics, heightAt, visualHeightAt, MAT, MAT_INFO, SIZE, RES, GRID, ROADS, TRAILS, DIFF, pathPoint } from './terrain.js';
+import { generateRocks, generateTrees, buildTerrainPhysics, heightAt, visualHeightAt, MAT, MAT_INFO, TRAILS, DIFF } from './terrain.js';
 import { MAPS, MAP_ID, MAP_KIND, MAP_NAME, SPAWN, TRACK, CHECKPOINTS } from './terrain.js';
 import { RaceLaps, fmtLap } from './race.js';
 import { buildRaceDressing } from './race_view.js';
@@ -24,6 +24,7 @@ import { buildCrawlView } from './crawl_view.js'; // [crawl]
 import { COURSES } from './terrain.js'; // [crawl] the Gauntlet's side courses
 import { buildSpawnPoints, loadLastSpawn, saveLastSpawn, liftFor, defaultSpawn } from './spawns.js'; // [spawns] named spawn points
 import { RespawnPlan, trailStart } from './respawn.js'; // [respawn] Backspace: back to the start of the crawl you started, else to your last spawn
+import { TrailLookup, GateRuns, namedTrail } from './trail_lookup.js'; // which trail's corridor the truck is in; each trail's one start and finish
 import { CamClear } from './cam_clear.js';
 import { materialAt } from './terrain.js'; // [tyre fx]
 import { surfaceAt } from './terrain.js'; // [jungle] trucks are placed on the top surface (a bridge deck, not the creek under it)
@@ -143,40 +144,39 @@ let car = null, view = null, spec = null;
 let selected = 0;
 let playing = false;
 let started = false;
-// Trails: drive through either end gate to start, out the other end to finish.
-const game = { time: 0, dist: 0, done: false, trails: TRAILS.map(() => ({ done: false, best: null })), active: null };
-const trailEnds = TRAILS.map((t) => [pathPoint(t, 3), pathPoint(t, t.length - 3)]);
+// Trails: one way, as built (src/trail_lookup.js runEnds): the gate at a trail's start starts its run,
+// the gate at its far end finishes it. game.here: the trail whose corridor the truck is in (-1: none),
+// from the corridor lookup, once a frame; the HUD names the trail from it.
+const game = { time: 0, dist: 0, done: false, trails: TRAILS.map(() => ({ done: false, best: null })), active: null, here: -1 };
+const trailLookup = new TrailLookup(TRAILS);
+const gateRuns = new GateRuns(TRAILS, heightAt);
 const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function updateTrails(p) {
   plan.update(p); // [respawn] a run becomes "the crawl you started" a few metres into its corridor
-  TRAILS.forEach((t, i) => {
-    trailEnds[i].forEach((e, end) => {
-      const near = Math.hypot(e.x - p.x, e.z - p.z) < t.width / 2 + 2.5 && Math.abs(heightAt(e.x, e.z) - p.y) < 4;
-      const gate = i * 2 + end;
-      if (!near) { if (game.finishGate === gate) game.finishGate = -1; return; }
-      if (game.finishGate === gate) return; // just finished here: don't restart the trail until you drive out of the gate
-      const a = game.active;
-      if (a && a.trail === i && a.from !== end && a.t > 4) {
-        // finished
-        const st = game.trails[i];
-        const first = !st.done;
-        st.done = true;
-        if (a.assisted) st.bestAssisted = st.bestAssisted == null ? a.t : Math.min(st.bestAssisted, a.t); // [winch] assisted runs keep their own best
-        else st.best = st.best === null ? a.t : Math.min(st.best, a.t);
-        setGateDone(gates[i * 2]); setGateDone(gates[i * 2 + 1]);
-        if (a.assisted) toast(`${t.name} complete in ${fmtT(a.t)}, winch assisted (assisted best ${fmtT(st.bestAssisted)}${st.best != null ? ', unassisted ' + fmtT(st.best) : ''})`, 4); // [winch]
-        else toast(`${t.name} complete in ${fmtT(a.t)}${first ? '' : ' (best ' + fmtT(st.best) + ')'}`, 4);
-        game.active = null; game.finishGate = gate;
-        plan.finished({ trail: i }); // [respawn] finished: Backspace goes to the last spawn again
-        // once per session: a fresh start resets the clock (game.done) but not the trails' done marks
-        if (game.trails.every((x) => x.done) && !game.done && !game.conquered) { game.done = game.conquered = true; toast(`All ${['', 'one', 'two', 'three', 'four', 'five', 'six'][TRAILS.length] ?? TRAILS.length} trails conquered! Total ${fmtT(game.time)}`, 6); }
-      } else if (!a || a.trail !== i) {
-        game.active = { trail: i, from: end, t: 0 };
-        plan.runStarted(i, end); // [respawn]
-        toast(`${t.name} · ${DIFF[t.diff].label}. Good luck!`, 2.5);
-      }
-    });
-  });
+  game.here = trailLookup.at(p.x, p.z, p.y);
+  // a run on one trail, and the truck now in another trail's corridor: that run was abandoned
+  if (game.active && game.here >= 0 && game.here !== game.active.trail) { toast(`Left ${TRAILS[game.active.trail].name}: run cancelled`, 2.5); game.active = null; }
+  const e = gateRuns.update(p, game.active);
+  if (!e) return;
+  const i = e.trail, t = TRAILS[i], a = game.active;
+  if (e.type === 'finish') {
+    const st = game.trails[i];
+    const first = !st.done;
+    st.done = true;
+    if (a.assisted) st.bestAssisted = st.bestAssisted == null ? a.t : Math.min(st.bestAssisted, a.t); // [winch] assisted runs keep their own best
+    else st.best = st.best === null ? a.t : Math.min(st.best, a.t);
+    setGateDone(gates[i * 2]); setGateDone(gates[i * 2 + 1]);
+    if (a.assisted) toast(`${t.name} complete in ${fmtT(a.t)}, winch assisted (assisted best ${fmtT(st.bestAssisted)}${st.best != null ? ', unassisted ' + fmtT(st.best) : ''})`, 4); // [winch]
+    else toast(`${t.name} complete in ${fmtT(a.t)}${first ? '' : ' (best ' + fmtT(st.best) + ')'}`, 4);
+    game.active = null;
+    plan.finished({ trail: i }); // [respawn] finished: Backspace goes to the last spawn again
+    // once per session: a fresh start resets the clock (game.done) but not the trails' done marks
+    if (game.trails.every((x) => x.done) && !game.done && !game.conquered) { game.done = game.conquered = true; toast(`All ${['', 'one', 'two', 'three', 'four', 'five', 'six'][TRAILS.length] ?? TRAILS.length} trails conquered! Total ${fmtT(game.time)}`, 6); }
+  } else if (e.type === 'start') {
+    game.active = { trail: i, from: 0, t: 0 };
+    plan.runStarted(i); // [respawn]
+    toast(`${t.name} · ${DIFF[t.diff].label}. Good luck!`, 2.5);
+  } else if (e.type === 'wrongway') toast(`${t.name}: this is its finish. The run starts at the other end`, 3);
 }
 // [crawl] The Gauntlet: one timed run from the start gate to the summit, split at every stage
 // gate (src/crawl_course.js). game.active mirrors the run so the HUD's run clock works;
@@ -191,7 +191,11 @@ function updateCrawl(p, dt) {
   courses.setRig(spec.id);
   for (const e of courses.update(p, dt)) {
     const c = e.course, name = c.trail.name, N = c.stages.length, U = c.unit, top = c === crawl ? 'Summit' : 'Finish';
-    if (e.type === 'cancel') { c.view.resetAll(); continue; }
+    if (e.type === 'cancel') { // (another run started, or the truck left this course for another's corridor)
+      c.view.resetAll();
+      if (game.active && (game.active.course ?? null) === (c === crawl ? null : c.id)) { game.active = null; if (e.left) toast(`Left ${name}: run cancelled`, 2.5); }
+      continue;
+    }
     if (e.type === 'start') { c.view.resetAll(); plan.courseStarted(c); game.active = { trail: 0, from: 0, t: 0, course: c === crawl ? null : c.id }; toast(`${name}: the clock is running. ${U} 1 · ${e.stage.name}`, 3); }
     else if (e.type === 'split') { c.view.setDone(e.stage.n); toast(`${U} ${e.stage.n} ${e.stage.name}: ${fmtT(e.split)}${e.best ? (e.prevBest != null ? ' · NEW BEST' : '') : ` (best ${fmtT(e.prevBest)})`}`, 2.5); }
     else if (e.type === 'stage') {
@@ -268,16 +272,13 @@ function respawnFresh(x, z, yaw, lift = 0.3) {
   camState.heading = yaw; camState.yaw = 0;
 }
 
-// Which trail (if any) the truck is on: the trail corridor under it, else the active run (off the
-// line mid-run). A run on a different trail than the corridor was abandoned, so it doesn't count.
-// (One label per grid cell: trails that cross would need a distance-to-line test instead.)
+// Which trail (if any) the truck is on: the trail whose corridor it is in (src/trail_lookup.js, by
+// distance to each centre line against its half width), else the active run (off the line mid-run).
+// A run on a different trail than the corridor was abandoned, so it doesn't count.
 function trailUnderTruck() {
   const p = car.chassis.translation();
-  const ix = clamp(Math.round((p.x + SIZE / 2) / (SIZE / RES)), 0, RES), iz = clamp(Math.round((p.z + SIZE / 2) / (SIZE / RES)), 0, RES);
-  const id = GRID.path[ix * (RES + 1) + iz] - ROADS.length;
-  const onTrail = id >= 0 && id < TRAILS.length;
-  if (game.active && (!onTrail || id === game.active.trail)) return { trail: game.active.trail, from: game.active.from };
-  return onTrail ? { trail: id, from: 0 } : null;
+  const id = namedTrail(trailLookup.at(p.x, p.z, p.y), game.active ? game.active.trail : -1);
+  return id >= 0 ? { trail: id, from: 0 } : null;
 }
 
 // Backspace: a fresh, fully repaired truck at the start of the crawl you started (src/respawn.js has
@@ -319,10 +320,10 @@ function restartTrail() {
   {
     // on a trail: back to the start you entered from, repaired, timer restarted
     const t = TRAILS[on.trail];
-    const p = trailStart(t, on.from); // [respawn] the same start pose Backspace uses
+    const p = trailStart(t); // [respawn] the same start pose Backspace uses
     respawnFresh(p.x, p.z, p.yaw);
     game.active = { trail: on.trail, from: on.from, t: 0 };
-    plan.runStarted(on.trail, on.from); // [respawn]
+    plan.runStarted(on.trail); // [respawn]
     toast(`Back to the start of ${t.name}, fully repaired`, 2.5);
   }
 }
@@ -369,7 +370,7 @@ function raceUpdate(dt) {
 }
 
 // ---------------- [spawns] named spawn points (BeamNG-style) ----------------
-// src/spawns.js derives and footprint-checks the points (trailhead, both ends of every trail, Gauntlet
+// src/spawns.js derives and footprint-checks the points (trailhead, the start and finish of every trail, Gauntlet
 // stage gates, race grid / checkpoints / paddock); the big map shows them (J opens the list) and the
 // pause menu offers the list and "Restart at <last spawn>". Loose physics props count as obstacles.
 const SPAWNS = buildSpawnPoints({ rocks, trees, extra: looseProps.items });
@@ -416,7 +417,6 @@ function settleAfterTeleport() {
   parkBrake = true;
   keys.clear(); input.throttle = 0; input.brake = 0; input.steer = 0;
   camState.yaw = 0; camState.spot = null; camTargetInit = false; camSnap = true;
-  game.finishGate = -1;
 }
 
 // pause menu: "Spawn points" (opens the list on the map) and "Restart at <last spawn>"

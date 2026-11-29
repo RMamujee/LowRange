@@ -5,11 +5,11 @@
 // to the last place they spawned (the map's default spawn, or the last spawn point chosen with J).
 //
 // "Started a crawl":
-// - a gate trail (Trail Park, Coralume Island, Sunfall Basin: entered through the gate at either end,
-//   main.js updateTrails): its run has begun at the gate AND the truck has since been on that trail
-//   (inside its corridor in GRID.path, or within its tread of the centreline) at least COMMIT m along
-//   the trail from the end it entered by. Only
-//   tripping a gate from the road beside it is not a start.
+// - a gate trail (Trail Park, Coralume Island, Sunfall Basin: entered through the gate at its start,
+//   main.js updateTrails; trails run one way, src/trail_lookup.js runEnds): its run has begun at the
+//   gate AND the truck has since been on that trail (inside its corridor by src/trail_lookup.js, or
+//   within its tread of the centreline) at least COMMIT m along it from the start. Only tripping a
+//   gate from the road beside it is not a start.
 // - a staged course (The Gauntlet and its side courses, src/crawl_course.js): its 'start' event, i.e.
 //   driving forward across the stage 1 gate on the course corridor. Joining at a later gate (a bypass
 //   spur) is not a start.
@@ -20,28 +20,20 @@
 // Trail starts are read from the map data through trailStart() only: a trail's centreline `pts`
 // (x, z, s) and `length`, and for a staged course `stages[0].s0`. Both map data shapes (trailpark.js /
 // crawl.js and widecrawl.js) give every trail those. The start rule also reads `width`, `pts[].h` and
-// GRID.path (trail ids after the roads).
-import { GRID, RES, SIZE, ROADS, pathPoint } from './terrain.js';
+// the corridor half widths (src/trail_lookup.js).
+import { pathPoint } from './terrain.js';
+import { TrailLookup } from './trail_lookup.js';
 
-export const COMMIT = 10;     // m along a gate trail, from the end entered by, that makes a run a started crawl
-export const START_IN = 7;    // m in from a gate trail's end where its start pose sits (the gate is at 3 m)
+export const COMMIT = 10;     // m along a gate trail, from its start, that makes a run a started crawl
+export const START_IN = 7;    // m in from a gate trail's first point where its start pose sits (the gate is at 3 m)
 
-// The start pose of a trail: { x, z, yaw } facing along it. end: 0 = its first point, 1 = its far end
-// (gate trails can be driven either way). A staged course starts 1.5 m before its stage 1 gate's
+// The start pose of a trail: { x, z, yaw } facing along it, at its start (trails run one way, from
+// their first point: src/trail_lookup.js runEnds). A gate trail's is START_IN m in, just past its start
+// gate (inside it, so the run clock is going). A staged course starts 1.5 m before its stage 1 gate's
 // stage begins (the Y restart spot), so driving forward crosses the gate and starts a new run.
-export function trailStart(t, end = 0) {
-  if (t.stages?.length) {
-    const p = pathPoint(t, Math.max(0.5, t.stages[0].s0 - 1.5));
-    return { x: p.x, z: p.z, yaw: Math.atan2(-p.tx, -p.tz) };
-  }
-  const p = pathPoint(t, end ? t.length - START_IN : START_IN);
-  return { x: p.x, z: p.z, yaw: end ? Math.atan2(p.tx, p.tz) : Math.atan2(-p.tx, -p.tz) };
-}
-
-// the path id (GRID.path) under a point: ROADS first, then TRAILS
-export function pathIdAt(x, z) {
-  const k = SIZE / RES, ix = Math.max(0, Math.min(RES, Math.round((x + SIZE / 2) / k))), iz = Math.max(0, Math.min(RES, Math.round((z + SIZE / 2) / k)));
-  return GRID.path[ix * (RES + 1) + iz];
+export function trailStart(t) {
+  const p = pathPoint(t, t.stages?.length ? Math.max(0.5, t.stages[0].s0 - 1.5) : START_IN);
+  return { x: p.x, z: p.z, yaw: Math.atan2(-p.tx, -p.tz) };
 }
 
 // the trail point nearest (x, z): its arc length s, height h and distance d
@@ -52,26 +44,24 @@ export function nearestOn(t, x, z) {
 }
 
 export class RespawnPlan {
-  // trails: the map's TRAILS (gate trails; ids in GRID.path are ROADS.length + index)
-  constructor(trails = []) { this.trails = trails; this.spawn = null; this.crawl = null; this.pending = null; }
+  // trails: the map's TRAILS (gate trails)
+  constructor(trails = []) { this.trails = trails; this.lookup = trails.length ? new TrailLookup(trails) : null; this.spawn = null; this.crawl = null; this.pending = null; }
 
   // a spawn (the map's default, a J spawn point, a fresh start): the place Backspace returns to; any crawl is forgotten
   spawned(sp) { this.spawn = sp; this.crawl = null; this.pending = null; }
 
-  // a gate trail's run began (trail index i, entered from end 0 / 1): a candidate until the truck is COMMIT m in
-  runStarted(i, from) { this.pending = { trail: i, from }; }
+  // a gate trail's run began at its start gate (trail index i): a candidate until the truck is COMMIT m in
+  runStarted(i) { this.pending = { trail: i, from: 0 }; }
 
   // per frame, gate-trail maps: commits the pending run once the truck is far enough into its corridor
   update(p) {
     const q = this.pending;
     if (!q) return false;
     const t = this.trails[q.trail], n = nearestOn(t, p.x, p.z);
-    // on it: its corridor in the baked grid, or within its tread of the centreline (a route the bake
-    // doesn't label, such as the desert's dune route)
-    const on = pathIdAt(p.x, p.z) === ROADS.length + q.trail || (n.d < t.width / 2 + 1 && Math.abs(p.y - n.h) < 4);
-    if (!on) return false;
-    const along = q.from ? t.length - n.s : n.s;
-    if (along < COMMIT) return false;
+    // on it: inside its corridor (nearest centre line where corridors overlap), or within its tread of
+    // the centreline
+    const on = this.lookup.at(p.x, p.z, p.y) === q.trail || (n.d < t.width / 2 + 1 && Math.abs(p.y - n.h) < 4);
+    if (!on || n.s < COMMIT) return false;
     this.crawl = { trail: q.trail, from: q.from, name: t.name }; this.pending = null;
     return true;
   }
@@ -90,7 +80,7 @@ export class RespawnPlan {
   target() {
     const k = this.crawl;
     if (k) {
-      const pose = k.course ? trailStart(k.course.trail) : trailStart(this.trails[k.trail], k.from);
+      const pose = trailStart(k.course ? k.course.trail : this.trails[k.trail]);
       return { kind: 'crawl', ...pose, ...k };
     }
     return { kind: 'spawn', sp: this.spawn };

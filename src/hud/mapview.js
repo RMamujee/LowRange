@@ -14,6 +14,7 @@
 // - the player is a cream arrow with an ink outline and a light halo: it reads on grass, dirt, rock and roads
 import { SIZE, RES, GRID, MAT, MAT_INFO, DIFF, ROADS, TRAILS, COURSES, TRAILHEAD, TRACK, CHECKPOINTS, pathPoint } from '../terrain.js';
 import { visualSurface } from '../gfx/terrain_look.js';
+import { runEnds } from '../trail_lookup.js';
 import { BIGMAP, BIGMAP_SIZE } from './layout.js';
 import { P, mk, rect, px, board, paper, inset, shape, tiny, sign, text, measure, fitText, wrapText, nice, LINE, bayer, clamp, diffSym, tick, fmtT, fmtLap, rotSprite, spriteFrom } from './px.js';
 
@@ -35,7 +36,7 @@ const N1 = RES + 1, CELL = SIZE / RES;
 const gi = (x, z) => { const ix = clamp(Math.floor((x + SIZE / 2) / CELL), 0, RES), iz = clamp(Math.floor((z + SIZE / 2) / CELL), 0, RES); return ix * N1 + iz; };
 const hAt = (x, z) => GRID.h[gi(x, z)];
 // Spawn list labels arrive in caps ('PINYON TWO-TRACK', '7 LEDGES II'): put the map's own spelling of
-// every trail / course / stage name back, title-case what is left; tags in sentence case ('Far end').
+// every trail / course / stage name back, title-case what is left; tags in sentence case ('Finish').
 let KNOWN = null;
 function nameCase(s) {
   if (!KNOWN) KNOWN = [...TRAILS.flatMap((t) => [t.name, ...(t.stages || []).map((q) => q.name)]), ...COURSES.flatMap((C) => [C.name, ...C.stages.map((q) => q.name)])].filter(Boolean).sort((a, b) => b.length - a.length);
@@ -117,6 +118,20 @@ function bakeBase(ppm, trees) {
     for (const [q, w] of secs) stamp(q, w, DIFF_CORE(C.diff));
   }
   return f.cv;
+}
+
+// ------------------------------------------------------------------ start / finish marks
+// Where the big map marks each trail's start and finish: [{ path, trail (index in TRAILS) or course
+// (id), kind: 'start' | 'finish', x, z }]. Trails run one way (src/trail_lookup.js runEnds, the run
+// clock's own gates): a gate trail gets an S box at its start gate and an F box at its finish gate; a
+// staged course (The Gauntlet, its side courses) its stage 1 gate (the start, numbered 1) and its last
+// gate (F). Pure, for test/trailends.mjs.
+export function trailEndMarks() {
+  const out = [];
+  const add = (path, who, staged) => { const e = runEnds(path); out.push({ path, ...who, staged, kind: 'start', x: e.start.x, z: e.start.z }, { path, ...who, staged, kind: 'finish', x: e.finish.x, z: e.finish.z }); };
+  TRAILS.forEach((t, i) => add(t, { trail: i }, !!t.stages));
+  for (const C of COURSES) add(C, { course: C.id }, true);
+  return out;
 }
 
 // ------------------------------------------------------------------ waypoints (persist per map)
@@ -369,11 +384,12 @@ export class BigMap {
       }
     }
     // 3. gates: numbered stage gates and course gates (F = finish); the next one always, others where they fit
+    // (the last gate is the finish: F, as every course's; trailEndMarks says where the ends are)
     const gates = [];
     TRAILS.forEach((t) => {
       if (!t.stages) return;
       const cur = st.crawl ? st.crawl.stage : 0;
-      for (const q of t.stages) gates.push({ q, label: String(q.n), next: q.n === cur + 1, done: q.n <= cur });
+      for (const q of t.stages) gates.push({ q, label: q.n === t.stages.length ? 'F' : String(q.n), next: q.n === cur + 1, done: q.n <= cur });
     });
     for (const C of COURSES) {
       const cs = st.crawl?.course && st.crawl.course.id === C.id ? st.crawl.course : null, cur = cs ? cs.stage : 0;
@@ -387,9 +403,9 @@ export class BigMap {
       if (!G.next && R.hit(gx - 4, gy - 4, 9, 9, 0)) continue;
       R.add(gx - 4, gy - 4, 9, 9); drawGates.push([gx, gy, G]);
     }
-    // trail-end symbols of the park-style trails
+    // the park-style trails' ends: S at the start gate, F at the finish gate (one way: trailEndMarks)
     const ends = [];
-    TRAILS.forEach((t) => { if (t.stages) return; for (const end of [3, t.length - 3]) { const e = pathPoint(t, end), [ex, ey] = V(e.x, e.z), w = t.diff === 'dblack' ? 15 : 9; ends.push([ex, ey, t.diff]); R.add(ex - Math.floor(w / 2), ey - 4, w, 9); } });
+    for (const m of trailEndMarks()) { if (m.staged) continue; const [ex, ey] = V(m.x, m.z); ends.push([ex, ey, m.kind, st.trails[m.trail]?.done]); R.add(ex - 4, ey - 4, 9, 9); }
     if (this.isRace && CHECKPOINTS.length) CHECKPOINTS.forEach((c, i) => { if (!i) return; const [cx, cy] = V(c.x, c.z); R.add(cx - 4, cy - 4, 9, 9); });
     if (TRAILHEAD) { const [hx, hy] = V(TRAILHEAD.x, TRAILHEAD.z); R.add(hx - 3, hy - 3, 7, 7); }
     for (const [sx, sy, , full] of pins) if (full) R.add(sx - 4, sy - 13, 9, 14); else R.add(sx - 2, sy - 2, 5, 5);
@@ -461,7 +477,7 @@ export class BigMap {
     // draw, bottom to top: trailhead, pins, trail ends, checkpoints, gates, labels, waypoints, player
     if (TRAILHEAD) { const [hx, hy] = V(TRAILHEAD.x, TRAILHEAD.z); rect(g, hx - 3, hy - 3, 7, 7, P.ol); rect(g, hx - 2, hy - 2, 5, 5, P.amber); px(g, hx - 2, hy - 2, P.amberHi); }
     for (const [sx, sy, i, full] of pins) if (full) spawnPin(g, sx, sy, hot(i)); else spawnPeg(g, sx, sy);
-    for (const [ex, ey, diff] of ends) diffSym(g, diff, ex, ey);
+    for (const [ex, ey, kind, done] of ends) gateBox(g, ex, ey, kind === 'start' ? 'S' : 'F', done ? P.greenHi : kind === 'start' ? P.amber : P.paper);
     if (this.isRace && CHECKPOINTS.length) CHECKPOINTS.forEach((c, i) => { if (!i) return; const [cx, cy] = V(c.x, c.z); gateBox(g, cx, cy, String(i), st.race && st.race.next === i ? P.amber : P.paper); });
     for (const [gx, gy, G] of drawGates) gateBox(g, gx, gy, G.label, G.next ? P.amber : G.done ? P.greenHi : P.paper);
     for (const [s, cx, y0, col, padL, tickMark] of labels) { const w = labelBox(g, s, cx, y0, col, padL); if (tickMark) tick(g, Math.round(cx - w / 2) + 3, y0 + 3); }
@@ -575,7 +591,8 @@ export class BigMap {
       const paved = ROADS.some((r) => r.surface === 'paved'), dirt = ROADS.some((r) => r.surface !== 'paved');
       if (paved) items.push(['paved', 'Paved']);
       if (dirt) items.push(['road', paved ? 'Track' : 'Road']);
-      if (TRAILS.some((t) => t.stages) || COURSES.length) items.push(['gate', 'Gate']);
+      if (TRAILS.some((t) => t.stages) || COURSES.length) items.push(['gate', 'Gate'], ['fin', 'Finish']);
+      else if (TRAILS.length) items.push(['sgate', 'Start'], ['fin', 'Finish']);
     }
     items.push(['you', 'You'], ['flag', 'Waypoint']);
     if (this.spawns.length) items.push(['spawn', 'Spawn']);
@@ -592,6 +609,8 @@ export class BigMap {
       else if (kind === 'road') { rect(g, x, cy - 3, 12, 7, ROAD_RIM); rect(g, x, cy - 2, 12, 5, ROAD_FILL); }
       else if (kind === 'paved') { rect(g, x, cy - 3, 12, 7, ROAD_RIM); rect(g, x, cy - 2, 12, 5, '#5a554e'); rect(g, x + 1, cy, 10, 1, '#e0b84a'); }
       else if (kind === 'gate') { rect(g, ix - 4, cy - 4, 9, 9, P.ol); rect(g, ix - 3, cy - 3, 7, 7, P.amber); tiny(g, '1', ix + 1, cy - 2, P.ink, { align: 'center' }); }
+      else if (kind === 'sgate') gateBox(g, ix, cy, 'S', P.amber);
+      else if (kind === 'fin') gateBox(g, ix, cy, 'F', P.paper);
       else if (kind === 'start') { for (let k = 0; k < 9; k++) px(g, x + k, cy, k & 1 ? P.cream : P.ol); rect(g, x, cy - 3, 9, 1, P.ol); rect(g, x, cy + 3, 9, 1, P.ol); }
       else if (kind === 'you') rotSprite(g, ARROW_S, ix, cy, 0);
       else if (kind === 'flag') flagPin(g, x + 1, cy + 5, 1, true);

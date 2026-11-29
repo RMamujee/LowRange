@@ -9,9 +9,10 @@ import { buildSetDressing, gridClearance } from './art/dressing.js';
 import { terrainMaterial, rockMaterial, shapeRockGeometry, softenTerrainNormals, visualSurface } from './gfx/terrain_look.js';
 import { BACKDROP } from './gfx/palette.js';
 import { cullBeyond } from './gfx/pipeline.js';
-import { fitFace, signpost, bannerBoard, faceYaw, signMaterial } from './art/signs.js';
+import { fitFace, signpost, bannerBoard, faceYaw } from './art/signs.js';
 import { baseVertexHeight } from './fx/mud_view.js'; // [tyre fx]
 import { buildTrailMarkers } from './art/trail_markers.js';
+import { runEnds } from './trail_lookup.js'; // each trail's start and finish gate
 const NROADS = ROADS.length;
 
 export function buildTerrainMesh() {
@@ -156,7 +157,7 @@ const BANNER_M = 0.07; // gate banners (title caps 0.49 m)
 // start / finish arch across a trail: a two-faced banner with the trail's name, resting on the
 // posts (which stop at its lower edge, so they never cross the letters from either side)
 function gate(path, atEnd) {
-  const p = pathPoint(path, atEnd ? path.length - 3 : 3);
+  const e = runEnds(path), p = atEnd ? e.finish : e.start; // (the run clock's own gates)
   const g = new THREE.Group();
   g.position.set(p.x, heightAt(p.x, p.z), p.z);
   g.rotation.y = Math.atan2(p.tx, p.tz);
@@ -164,10 +165,9 @@ function gate(path, atEnd) {
   const mat = new THREE.MeshStandardMaterial({ color: col, flatShading: true });
   const hw = path.width / 2 + 0.9;
   // one big line; the banner may overhang the posts a little rather than shrink the letters
-  // a run starts at whichever gate you drive in through, so every gate reads START from outside the
-  // trail and FINISH from inside it (the far end used to greet its spawn point with FINISH)
-  const fit = (sub) => fitFace({ title: path.name, sub, diff: path.diff, frame: 2 }, { m: BANNER_M, minW: hw * 2 + 0.4, maxW: hw * 2 + 2.4 });
-  const face = fit('START'), back = fit('FINISH');
+  // trails run one way (src/trail_lookup.js runEnds): the start gate reads START and the far end's gate
+  // FINISH, from both sides, so the finish never greets a driver as a start
+  const face = fitFace({ title: path.name, sub: atEnd ? 'FINISH' : 'START', diff: path.diff, frame: 2 }, { m: BANNER_M, minW: hw * 2 + 0.4, maxW: hw * 2 + 2.4 });
   const y0 = 2.7; // banner's lower edge
   for (const sx of [-hw, hw]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, y0 + 0.4, 0.25), mat);
@@ -176,11 +176,7 @@ function gate(path, atEnd) {
     cap.position.set(sx, y0 + face.h + 0.15, 0); g.add(cap);
   }
   const banner = bannerBoard(face);
-  // the group's +z points along the trail: into it at the start, out of it at the far end; the
-  // +z plane is seen from the side +z points to
-  const inside = banner.children.find((o) => o.isMesh && o.geometry.type === 'PlaneGeometry' && (o.position.z > 0) === !atEnd);
-  inside.material = signMaterial(back.texture);
-  banner.userData.material.name = 'gate-start'; inside.material.name = 'gate-finish'; // for test/browser-qa.mjs
+  banner.userData.material.name = atEnd ? 'gate-finish' : 'gate-start'; // (both faces) for test/browser-qa.mjs
   banner.position.y = y0 + face.h / 2;
   g.add(banner);
   return g;
@@ -215,7 +211,7 @@ export function buildMarkers(scene) {
       // the signpost stands just outside the gate's post and a step in front of it (behind the
       // gate it was hidden by the post from the approach), toed in a little towards the trail
       const p = pathPoint(t, atEnd ? t.length - 1.5 : 1.5);
-      const face = fitFace({ title: t.name, sub: `${DIFF[t.diff].label} · ${(t.length).toFixed(0)} m`, diff: t.diff, maxTitleW: 60 }, { m: SIGN_M });
+      const face = fitFace({ title: t.name, sub: atEnd ? `Finish · ${DIFF[t.diff].label}` : `${DIFF[t.diff].label} · ${t.length.toFixed(0)} m`, diff: t.diff, maxTitleW: 60 }, { m: SIGN_M }); // (the far end's: its finish)
       const side = t.width / 2 + 0.9 + 0.6 + face.w / 2;
       const sx = p.x - p.tz * side, sz = p.z + p.tx * side;
       const dir = atEnd ? [p.tx, p.tz] : [-p.tx, -p.tz];

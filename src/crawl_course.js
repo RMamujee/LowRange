@@ -12,6 +12,7 @@
 // restarts that stage's split; the run clock keeps going. After a spawn at a later stage's gate
 // (joinAt), Y comes back to that gate until a gate is crossed.
 import { heightAt, GRID, ROADS, SIZE, RES, MAP } from './terrain.js';
+import { TrailLookup } from './trail_lookup.js';
 
 const memStore = new Map();
 const store = {
@@ -198,6 +199,9 @@ export class CourseSet {
     // each side course's tracks (path ids in the grid): the way in, and both ways
     const ids = (c, inOnly) => new Set(ROADS.map((r, i) => (r.course === c.id && (!inOnly || r.access === 'in') ? i : -1)).filter((i) => i >= 0));
     this.trackIn = new Map(sides.map((c) => [c, ids(c, true)])); this.tracks = new Map(sides.map((c) => [c, ids(c, false)]));
+    // whose corridor the truck is in (src/trail_lookup.js: nearest centre line where corridors overlap)
+    this.lookup = new TrailLookup(this.all.map((c) => c.trail));
+    this.here = -1;
   }
   get running() { return this.all.some((c) => c.running); }
   byId(id) { return this.all.find((c) => c.id === id) || null; }
@@ -210,6 +214,11 @@ export class CourseSet {
     for (const c of this.all) for (const e of c.update(p, dt)) out.push({ ...e, course: c });
     const started = this.all.find((c) => c.running && !was.get(c));
     if (started) for (const c of this.all) if (c !== started && (c.running || c.joined || c.done)) { c.reset(); out.push({ type: 'cancel', course: c }); }
+    // a run keeps its course only while the truck is in that course's corridor or in none: in
+    // another course's corridor, the run was abandoned
+    this.here = this.lookup.at(p.x, p.z, p.y);
+    const here = this.here >= 0 ? this.all[this.here] : null;
+    if (here) for (const c of this.all) if (c.running && c !== here) { c.reset(); out.push({ type: 'cancel', course: c, left: true }); }
     // hold a side course in focus after its finish (or after driving off it) until well away, or
     // until the truck is back on The Gauntlet (its trail, the trailhead lot or the summit pad)
     const claim = this.claim();

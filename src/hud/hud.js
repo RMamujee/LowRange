@@ -8,6 +8,7 @@
 import './hud.css';
 import * as THREE from 'three';
 import { TRAILS, CHECKPOINTS, SIZE, heightAt, pathPoint } from '../terrain.js';
+import { runEnds, namedTrail } from '../trail_lookup.js';
 import { P, mk, rect, px, board, paper, inset, tiny, sign, drawText, measure, text, fitText, nice, LINE, clamp, fmtT, fmtLap, spriteFrom, rotSprite, shape } from './px.js';
 import { Dial, Shifter, TransferLever, ParkLever, drawLockers, drawPedals, drawLamp, lampWidth, LAMP_H, drawIncl } from './instruments.js';
 import { MapBases, BigMap, Waypoints, drawMinimap } from './mapview.js';
@@ -71,9 +72,11 @@ export function createHud({ action, camera, isRace, mapId, mapName, trees, scene
   waypoints.onChange = (l) => beacons?.sync(l);
   const warnings = new EngineWarnings();
   const ARROW = guideArrow();
-  const trailEnds = TRAILS.map((t) => [pathPoint(t, 3), pathPoint(t, t.length - 3)]);
+  // each trail's one start and finish gate (src/trail_lookup.js runEnds: the same ones the run clock uses)
+  const trailEnds = TRAILS.map((t) => { const e = runEnds(t); return { start: e.start, finish: e.finish }; });
 
   let spec = null, scale = 2, mapScale = 2, clock = 0, acc = 0, last = null, L = null;
+  let lastGuide = null;
   let toastT = 0, bigT = 0, mapOpen = false, helpOpen = false, lastToast = '', guideAng = null;
   let toastMsg = null, toastWait = false, toastMoved = false, bigArgs = null, bigBox = null;
 
@@ -280,9 +283,13 @@ export function createHud({ action, camera, isRace, mapId, mapName, trees, scene
     if (isRace) { const r = S.race; if (!r) return null; const c = CHECKPOINTS[r.next]; return { target: c, label: r.next ? `Checkpoint ${r.next}/${CHECKPOINTS.length - 1}` : 'Start / finish' }; }
     const G = S.game;
     if (G.guide) return G.guide; // [crawl] The Gauntlet: next stage gate, with progress
-    if (G.active) { const t = TRAILS[G.active.trail]; return { target: trailEnds[G.active.trail][1 - G.active.from], label: nice(t.name), sub: 'Finish' }; }
+    // the trail named is the one whose corridor the truck is in (G.here, main.js: src/trail_lookup.js);
+    // a run keeps its trail while the truck is in that corridor or in none
+    const on = namedTrail(G.here ?? -1, G.active ? G.active.trail : -1);
+    if (on >= 0) { const t = TRAILS[on]; return { target: trailEnds[on].finish, label: nice(t.name), sub: 'Finish' }; }
+    // on no trail and no run: the nearest start of a trail not done yet
     let best = null, bd = Infinity;
-    TRAILS.forEach((t, i) => { if (G.trails[i].done) return; trailEnds[i].forEach((e) => { const dd = Math.hypot(e.x - p.x, e.z - p.z); if (dd < bd) { bd = dd; best = { target: e, label: nice(t.name), sub: 'Trail' }; } }); });
+    TRAILS.forEach((t, i) => { if (G.trails[i].done) return; const e = trailEnds[i].start, dd = Math.hypot(e.x - p.x, e.z - p.z); if (dd < bd) { bd = dd; best = { target: e, label: nice(t.name), sub: 'Start' }; } });
     return best;
   }
   // 'GATE 3' -> 'Gate 3', 'COURSE DONE' -> 'Course done' (strings the Gauntlet hands over in caps)
@@ -303,6 +310,7 @@ export function createHud({ action, camera, isRace, mapId, mapName, trees, scene
     const PW = mini.w - 8, PH = mini.h - PLAQUE_Y - 3;
     paper(g, 4, PLAQUE_Y, PW, PH, 11);
     const gd = guidance(S, p);
+    lastGuide = gd; // (for tests: what the plaque names)
     camera.getWorldDirection(camDir);
     const tx = 4 + 11, ty = PLAQUE_Y + 11;
     rect(g, tx - 8, ty - 8, 17, 17, P.paperShade);
@@ -635,6 +643,6 @@ export function createHud({ action, camera, isRace, mapId, mapName, trees, scene
     get mapOpen() { return mapOpen; },
     waypoints,
     // for tests: stick position vs. the slot it should travel to, overlays, last toast, guidance angle
-    debug: () => ({ layout: { scale, chassis: L.chassis, engine: L.engine, mini: L.mini, tyre: !!L.tyre, winch: !!L.winch, mapScale }, knob: [shifter.kx, shifter.ky], slot: shifter.slotOf(shifter.gear), gear: shifter.gear, moving: shifter.path.length > 0, mapOpen, helpOpen, lastToast, guideAng, wps: waypoints.list.slice(), map: big, spawn: { tab: big.tab, sel: big.sel, prompt: big.prompt, hover: big.hover, scroll: big.scroll } }),
+    debug: () => ({ layout: { scale, chassis: L.chassis, engine: L.engine, mini: L.mini, tyre: !!L.tyre, winch: !!L.winch, mapScale }, knob: [shifter.kx, shifter.ky], slot: shifter.slotOf(shifter.gear), gear: shifter.gear, moving: shifter.path.length > 0, mapOpen, helpOpen, lastToast, guideAng, guide: lastGuide && { label: lastGuide.label, sub: lastGuide.sub, name: lastGuide.name, course: lastGuide.course }, wps: waypoints.list.slice(), map: big, spawn: { tab: big.tab, sel: big.sel, prompt: big.prompt, hover: big.hover, scroll: big.scroll } }),
   };
 }

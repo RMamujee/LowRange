@@ -89,12 +89,13 @@ check(S.loadLastSpawn(list).id === list[0].id, 'unknown saved id falls back to t
 S.saveLastSpawn(list.at(-1));
 check(S.loadLastSpawn(list).id === list.at(-1).id, 'a valid saved id is restored');
 
-// trail spawns sit outside their gate and face it (driving forward enters it)
+// trail spawns sit outside their gate: a start one facing it (driving forward enters it and starts the
+// run), a finish one facing away (on out of the trail: trails run one way, src/trail_lookup.js runEnds)
 for (const sp of list.filter((s) => s.kind === 'trail')) {
   const t = T.TRAILS[sp.trail], g = T.pathPoint(t, sp.end ? t.length - 3 : 3), R = t.width / 2 + 2.5;
   const d = Math.hypot(g.x - sp.x, g.z - sp.z), fx = -Math.sin(sp.yaw), fz = -Math.cos(sp.yaw);
   const facing = ((g.x - sp.x) * fx + (g.z - sp.z) * fz) / d;
-  check(d > R && d < R + 16 && facing > 0.95, `${sp.name}: ${d.toFixed(1)} m from the gate (radius ${R}), facing it (${facing.toFixed(2)})`);
+  check(d > R && d < R + 16 && (sp.end ? facing < -0.95 : facing > 0.95), `${sp.name}: ${d.toFixed(1)} m from the gate (radius ${R}), ${sp.end ? 'facing away from' : 'facing'} it (${facing.toFixed(2)})`);
 }
 if (T.MAP_ID === 'crawl') for (const sp of list.filter((s) => s.kind === 'stage')) {
   // ahead of the truck, the course reaches the stage gate: project onto the trail

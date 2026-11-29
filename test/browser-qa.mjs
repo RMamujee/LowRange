@@ -77,7 +77,7 @@ const { page, errors } = await session();
   known(a === null, `no trail run active right after finishing (got ${JSON.stringify(a)})`);
 }
 // 6. (BUGS.md #8) Y restarts the trail the truck is on, not a run it abandoned on another trail;
-// on the run's own trail it still goes back to the end that run started from
+// trails run one way: the far end's gate starts no run, and Y on a trail goes back to its start
 {
   const tp = (trail, s) => page.evaluate(async ([trail, s]) => { const T = await import('/src/terrain.js'); const t = T.TRAILS[trail], p = T.pathPoint(t, s < 0 ? t.length + s : s); window.__game.car.reset({ x: p.x, y: T.heightAt(p.x, p.z) + 1.2, z: p.z }, Math.atan2(-p.tx, -p.tz)); }, [trail, s]);
   const startDist = (trail, s) => page.evaluate(async ([trail, s]) => { const T = await import('/src/terrain.js'); const t = T.TRAILS[trail], q = T.pathPoint(t, s < 0 ? t.length + s : s), p = window.__game.car.chassis.translation(); return Math.hypot(q.x - p.x, q.z - p.z); }, [trail, s]);
@@ -90,13 +90,15 @@ const { page, errors } = await session();
   check(a0?.trail === 0 && a1?.trail === 1 && d1 < 3, `Y on trail 1 after abandoning trail 0 restarts trail 1 (run ${JSON.stringify(a1)}, ${d1.toFixed(1)} m from its start)`);
   await tp(2, 40); await page.waitForTimeout(300);
   await tp(0, -3); await page.waitForTimeout(1500);
+  const af = await page.evaluate(() => window.__game.activeTrail);
+  check(af === null, `the far end's gate is a finish only: no run starts there (run ${JSON.stringify(af)})`);
   await tp(0, 60); await page.waitForTimeout(1000);
   await key(page, 'KeyY'); await page.waitForTimeout(400);
-  const a2 = await page.evaluate(() => window.__game.activeTrail), d2 = await startDist(0, -7);
-  check(a2?.trail === 0 && a2.from === 1 && d2 < 3, `Y mid-run on the same trail goes back to the far end it started from (run ${JSON.stringify(a2)}, ${d2.toFixed(1)} m)`);
+  const a2 = await page.evaluate(() => window.__game.activeTrail), d2 = await startDist(0, 7);
+  check(a2?.trail === 0 && d2 < 3, `Y on a trail goes back to its start (run ${JSON.stringify(a2)}, ${d2.toFixed(1)} m)`);
 }
-// 8. Trail Park gates read START from outside the trail (where every trail-end spawn faces them) and
-// FINISH from inside, at both ends; the default spawn looks at the green trail, not Widowmaker Falls
+// 8. Trail Park gates: trails run one way, so a trail's start gate reads START and its far end's gate
+// FINISH, from both sides; the default spawn looks at the green trail, not Widowmaker Falls
 {
   const r = await page.evaluate(async () => {
     const T = await import('/src/terrain.js'), sc = window.__game.gfx.scene;
@@ -110,13 +112,13 @@ const { page, errors } = await session();
       const e = ends.reduce((a, b) => (Math.hypot(b.x - w.x, b.z - w.z) < Math.hypot(a.x - w.x, a.z - w.z) ? b : a));
       const out = (n.x * e.ox + n.z * e.oz) / Math.hypot(e.ox, e.oz);
       res[kind]++;
-      if (kind === 'start' ? out < 0.9 : out > -0.9) res.bad.push(`${e.name} ${e.end ? 'far end' : 'start'} ${kind} faces ${out.toFixed(2)}`);
+      if (kind !== (e.end ? 'finish' : 'start') || Math.abs(out) < 0.9) res.bad.push(`${e.name} ${e.end ? 'far end' : 'start'}: a ${kind} face (${out.toFixed(2)})`);
     });
     const S = T.SPAWN, f = [-Math.sin(S.yaw), -Math.cos(S.yaw)];
     const ahead = ends.map((e) => { const dx = e.x - S.x, dz = e.z - S.z, d = Math.hypot(dx, dz); return { ...e, d, ang: Math.acos((dx * f[0] + dz * f[1]) / d) * 57.3, diff: T.TRAILS.find((t) => t.name === e.name).diff }; }).filter((e) => e.d < 45 && e.ang < 40).sort((a, b) => a.d - b.d);
     return { ...res, ends: ends.length, ahead: ahead.map((e) => `${e.name} ${e.diff} ${e.d.toFixed(0)} m ${e.ang.toFixed(0)} deg`), firstDiff: ahead[0]?.diff };
   });
-  check(r.start === r.ends && r.finish === r.ends && r.bad.length === 0, `gates read START outside / FINISH inside at both ends (${r.start}/${r.finish} of ${r.ends}${r.bad.length ? '; ' + r.bad.join(', ') : ''})`);
+  check(r.start === r.ends && r.finish === r.ends && r.bad.length === 0, `start gates read START and finish gates FINISH, both faces (${r.start}/${r.finish} faces for ${r.ends} gates${r.bad.length ? '; ' + r.bad.join(', ') : ''})`);
   check(r.firstDiff === 'green' && r.ahead.length === 1, `default spawn faces only the green trail's gate (${r.ahead.join('; ') || 'none ahead'})`);
 }
 // 9. camera vs. scenery (src/cam_clear.js): the Spotter's usual stand (9 m ahead, 3 m right) lands in a

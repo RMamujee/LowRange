@@ -16,12 +16,13 @@ import { terrainMaterial, softenTerrainNormals, visualSurface } from '../../gfx/
 import { cullBeyond } from '../../gfx/pipeline.js';
 import { qualityLevel } from '../../settings.js';
 import { instance, pebbleTemplate, rng } from '../props.js';
-import { fitFace, signpost, bannerBoard, faceYaw, signMaterial } from '../signs.js';
+import { fitFace, signpost, bannerBoard, faceYaw } from '../signs.js';
 import { baseVertexHeight } from '../../fx/mud_view.js';
 import * as P from './plants.js';
 import { buildSea, buildCreek, WATER_TIME } from './water.js';
 import { buildStructures } from './structures.js';
 import { buildTrailMarkers } from '../trail_markers.js';
+import { runEnds } from '../../trail_lookup.js'; // each trail's start and finish gate
 
 const quality = qualityLevel; // the graphics quality in use (Auto's rung): low | medium | high
 const DENSITY = { low: 0.45, medium: 0.7, high: 1 };
@@ -199,16 +200,15 @@ export function buildDressing(trees) {
 // ---------------------------------------------------------------- markers, signs, structures
 const SIGN_M = 0.05, BANNER_M = 0.07;
 function gate(path, atEnd) {
-  const p = pathPoint(path, atEnd ? path.length - 3 : 3);
+  const e = runEnds(path), p = atEnd ? e.finish : e.start; // (the run clock's own gates)
   const g = new THREE.Group();
   g.position.set(p.x, heightAt(p.x, p.z), p.z);
   g.rotation.y = Math.atan2(p.tx, p.tz);
   const col = path.diff === 'green' || path.diff === 'blue' ? DIFF[path.diff].hex : 0x2b2b2b;
   const mat = new THREE.MeshStandardMaterial({ color: col, flatShading: true });
   const hw = path.width / 2 + 0.9;
-  // START from outside the trail, FINISH from inside it (as world_view.js gate)
-  const fit = (sub) => fitFace({ title: path.name, sub, diff: path.diff, frame: 2 }, { m: BANNER_M, minW: hw * 2 + 0.4, maxW: hw * 2 + 2.4 });
-  const face = fit('START'), back = fit('FINISH');
+  // START at the start gate, FINISH at the far end's, from both sides (one way: as world_view.js gate)
+  const face = fitFace({ title: path.name, sub: atEnd ? 'FINISH' : 'START', diff: path.diff, frame: 2 }, { m: BANNER_M, minW: hw * 2 + 0.4, maxW: hw * 2 + 2.4 });
   const y0 = 2.7;
   for (const sx of [-hw, hw]) {
     const gy = heightAt(p.x - p.tz * -sx, p.z + p.tx * -sx) - g.position.y;
@@ -221,9 +221,7 @@ function gate(path, atEnd) {
   const banner = bannerBoard(face);
   banner.position.y = y0 + face.h / 2;
   g.add(banner);
-  const inside = banner.children.find((o) => o.isMesh && o.geometry.type === 'PlaneGeometry' && (o.position.z > 0) === !atEnd);
-  inside.material = signMaterial(back.texture);
-  banner.userData.material.name = 'gate-start'; inside.material.name = 'gate-finish';
+  banner.userData.material.name = atEnd ? 'gate-finish' : 'gate-start'; // (both faces)
   return g;
 }
 export function buildMarkers(scene) {
@@ -234,7 +232,7 @@ export function buildMarkers(scene) {
   const gates = [];
   for (const t of TRAILS) for (const atEnd of [false, true]) {
     const p = pathPoint(t, atEnd ? t.length - 1.5 : 1.5);
-    const face = fitFace({ title: t.name, sub: `${DIFF[t.diff].label} · ${t.length.toFixed(0)} m`, diff: t.diff, maxTitleW: 60 }, { m: SIGN_M });
+    const face = fitFace({ title: t.name, sub: atEnd ? `Finish · ${DIFF[t.diff].label}` : `${DIFF[t.diff].label} · ${t.length.toFixed(0)} m`, diff: t.diff, maxTitleW: 60 }, { m: SIGN_M }); // (the far end's: its finish)
     const side = t.width / 2 + 0.9 + 0.6 + face.w / 2, sx = p.x - p.tz * side, sz = p.z + p.tx * side;
     const dir = atEnd ? [p.tx, p.tz] : [-p.tx, -p.tz];
     scene.add(signpost(sx, sz, faceYaw(dir, sx, sz, p.x, p.z, 0.2), face));
