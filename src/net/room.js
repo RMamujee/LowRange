@@ -16,6 +16,7 @@ export const ROOM = {
   STATE_RATE: 30, STATE_BURST: 45,   // snapshots per second a peer may send us
   MSG_RATE: 8, MSG_BURST: 24,        // room messages per second
   FLOOD: 400,           // messages dropped by the limiter before a peer is ignored for good
+  JOIN_WINDOW: 20000,   // ms after we joined in which a 'full' from a peer we are still waiting on can turn us away
 };
 
 export class Room {
@@ -28,6 +29,7 @@ export class Room {
     this.scratch = newSnap();
     this.lastPing = 0;
     this.left = false;
+    this.joinedAt = now();
   }
   get selfId() { return this.t.selfId; }
 
@@ -94,8 +96,17 @@ export class Room {
       this.on.info?.(p, { first, carChanged });
       return;
     }
-    if (m.t === 'bad') { if (p.state !== 'version') { p.state = 'version'; p.v = m.v; this.on.info?.(p); } return; }
-    if (m.t === 'full') { this.on.full?.(); return; }
+    // A peer can speak only for itself. 'bad' (it runs another version) and 'full' (its room is full) count only
+    // from a peer that has not said hello yet; 'full' turns us away only right after we joined and while we
+    // have no one else in the room, otherwise it just drops that peer. 'bye' removes the sender, no one else.
+    if (m.t === 'bad' || m.t === 'full') {
+      if (p.state === 'ok') return; // an established peer: nothing it says changes us or anyone else
+      if (m.t === 'bad') { if (p.state !== 'version') { p.state = 'version'; p.v = m.v; this.on.info?.(p); } return; }
+      const others = [...this.peers.values()].some((q) => q !== p && q.state === 'ok');
+      if (!others && this.now() - this.joinedAt < ROOM.JOIN_WINDOW) this.on.full?.();
+      else this.peerLeave(id, 'full');
+      return;
+    }
     if (m.t === 'bye') { this.peerLeave(id, 'left'); return; }
     if (p.state !== 'ok') return;
     if (m.t === 'run') this.on.run?.(p, m);

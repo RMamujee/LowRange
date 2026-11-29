@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { resolveAppPath, isAllowedExternal, isAllowedNet } = require('../electron/policy.cjs');
+const { resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp, RELAY_HOSTS } = require('../electron/policy.cjs');
 
 let fails = 0;
 const check = (name, got, want) => {
@@ -58,9 +58,18 @@ const deny = [
 for (const u of allow) check(`allow ${u}`, isAllowedExternal(u), true);
 for (const u of deny) check(`deny ${u}`, isAllowedExternal(u), false);
 
-// ---- multiplayer signalling (let out only after the player opens Multiplayer: main.cjs netOn) ----
-for (const u of ['wss://relay.example.net/', 'wss://nostr.example.org:443/path']) check(`net allow ${u}`, isAllowedNet(u), true);
-for (const u of ['ws://relay.example.net/', 'https://relay.example.net/', 'wss://user:pw@relay.example.net/', 'wss://localhost/', 'file:///x', 'not a url', '']) check(`net deny ${u}`, isAllowedNet(u), false);
+// ---- multiplayer signalling: only the relays in electron/relays.json (main.cjs lets them out only while in a room) ----
+const relayFile = require('../electron/relays.json').relays;
+check('relay list: 8 hosts, plain DNS names', relayFile.length === 8 && relayFile.every((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) && JSON.stringify(RELAY_HOSTS) === JSON.stringify(relayFile), true);
+for (const h of relayFile) { check(`net allow wss://${h}/`, isAllowedNet(`wss://${h}/`), true); check(`net allow wss://${h.toUpperCase()}`, isAllowedNet(`wss://${h.toUpperCase()}`), true); }
+const r0 = relayFile[0];
+for (const u of [
+  'wss://192.168.1.1/', 'wss://127.0.0.1/', 'wss://10.0.0.5:443/', 'wss://[::1]/', 'wss://[fe80::1]/', 'wss://0x7f000001/', 'wss://2130706433/',
+  'wss://printer.local/', 'wss://router.lan/', 'wss://localhost/', 'wss://relay.example.net/', 'wss://nostr.example.org:443/path',
+  `ws://${r0}/`, `https://${r0}/`, `wss://user:pw@${r0}/`, `wss://${r0}:8443/`, `wss://${r0}.evil.tld/`, `wss://evil${r0}/`, `wss://x.${r0}/`, `wss://${r0}@evil.tld/`,
+  'file:///x', 'not a url', '',
+]) check(`net deny ${u}`, isAllowedNet(u), false);
+check('CSP connect-src names exactly the relays', relayCsp() === relayFile.map((h) => 'wss://' + h).join(' '), true);
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -21,4 +21,5 @@ contextBridge.exposeInMainWorld('lowrange', Object.freeze({
   },
   quit: () => ipcRenderer.send('lowrange:quit'),
   enableNetwork: () => ipcRenderer.invoke('lowrange:enable-net'), // multiplayer: lets the signalling relays' connections out
+  disableNetwork: () => ipcRenderer.invoke('lowrange:disable-net'), // left the room: nothing leaves again
 }));

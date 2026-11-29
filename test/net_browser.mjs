@@ -66,10 +66,24 @@ await A.keyboard.press('Escape');
 // B: arrives with the invite link
 const B = await ctxB.newPage(); watch(B, 'B'); await bridge(B);
 await B.addInitScript(() => { if (!sessionStorage.getItem('nameSet')) { localStorage.setItem('lowrange.net.name', 'Bob'); sessionStorage.setItem('nameSet', '1'); } });
+// count every outside connection the page opens (relay WebSockets, peer connections, loopback channels)
+await B.addInitScript(() => {
+  window.__conn = { ws: 0, pc: 0, bc: 0 };
+  const W = window.WebSocket; window.WebSocket = class extends W { constructor(...a) { if (!/^wss?:\/\/localhost[:/]/.test(String(a[0]))) window.__conn.ws++; super(...a); } }; // (not the dev server's own reload socket)
+  const P = window.RTCPeerConnection; if (P) window.RTCPeerConnection = class extends P { constructor(...a) { window.__conn.pc++; super(...a); } };
+  const C = window.BroadcastChannel; window.BroadcastChannel = class extends C { constructor(...a) { if (String(a[0]).startsWith('lowrange-net')) window.__conn.bc++; super(...a); } };
+});
 const tJoin = Date.now();
+// an invite link: the panel opens with the code; nothing connects before the player says so
 await B.goto(`http://localhost:${PORT}/?map=park&room=${code}${net}`);
-await B.waitForFunction(() => window.__game?.car && window.__net?.session?.state.code, null, { timeout: 120000 });
-const tInRoom = Date.now(); // B loaded and in the room (signalling started)
+await B.waitForFunction(() => window.__game?.car && window.__net?.session && document.querySelector('#lrNet [data-act=join-offer]'), null, { timeout: 120000 });
+await sleep(2500);
+const pre = await B.evaluate(() => ({ conn: window.__conn, room: !!window.__net.session.debug().S.room, label: document.querySelector('#lrNet [data-act=join-offer]').textContent, ip: [...document.querySelectorAll('#lrNet p')].some((p) => /IP address/.test(p.textContent)), focused: document.activeElement?.dataset?.act }));
+check(!pre.room && pre.conn.ws === 0 && pre.conn.pc === 0 && pre.conn.bc === 0, `invite link: no room, no relay or peer connection before the player agrees (${JSON.stringify(pre.conn)})`);
+check(pre.label === `Join room ${code}` && pre.ip && pre.focused === 'join-offer', `the panel offers "${pre.label}" (focused: ${pre.focused}) and says players see each other's IP address`);
+await B.keyboard.press('Enter'); // keyboard: the focused Join button
+await B.waitForFunction(() => window.__net.session.state.code, null, { timeout: 60000 });
+const tInRoom = Date.now(); // B in the room (signalling started)
 await B.keyboard.press('Escape');
 // both drive
 for (const P of [A, B]) await P.evaluate(() => { document.getElementById('goBtn').click(); });
@@ -96,7 +110,9 @@ if (saw) {
   // A drives forward for a while (B watches), then stops; compare where B draws A with where A is
   
   await A.evaluate(() => { window.__game.input; window.__game.car.dt.gear = 1; window.__game.car.dt.autoClutch = true; });
-  await A.keyboard.press('KeyP'); // parking brake off
+  // parking brake off (P toggles it: press only if it is on, whatever state the spawn left it in)
+  if (await A.evaluate(() => window.__game.parkBrake)) await A.keyboard.press('KeyP');
+  check(!(await A.evaluate(() => window.__game.parkBrake)), 'A released its parking brake');
   await A.keyboard.down('KeyW'); await sleep(3500);
   // while moving: B's drawn A against A's own track (wall clock: Date.now() on both pages)
   const track = [];
@@ -112,7 +128,7 @@ if (saw) {
   const segDist = (p, a, b) => { const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz; const u = L2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2)) : 0; return Math.hypot(a.x + dx * u - p.x, a.z + dz * u - p.z); };
   for (const { b } of track.slice(4)) { let best = Infinity; for (let k = 1; k < track.length; k++) best = Math.min(best, segDist(b, track[k - 1].a, track[k].a)); worstMoving = Math.max(worstMoving, best); }
   const speed = await A.evaluate(() => Math.abs(window.__game.car.speed()));
-  await A.keyboard.down('KeyS'); await sleep(2500); await A.keyboard.up('KeyS'); await A.keyboard.press('KeyP');
+  await A.keyboard.down('KeyS'); await sleep(2500); await A.keyboard.up('KeyS'); if (!(await A.evaluate(() => window.__game.parkBrake))) await A.keyboard.press('KeyP');
   await sleep(1500);
   const pa = await A.evaluate(() => { const p = window.__game.car.chassis.translation(); return { x: p.x, y: p.y, z: p.z }; });
   const pb = await B.evaluate(() => { const R = [...window.__net.session.debug().remotes.values()][0]; return { x: R.sample.p.x, y: R.sample.p.y, z: R.sample.p.z }; });
@@ -189,6 +205,11 @@ if (saw) {
   const off = await A.evaluate(() => !window.__game.winch.ctl.w.hooked);
   const towGone = await B.evaluate(() => !window.__game.car.tow);
   check(off && towGone, 'B pressed L: B is off the line and A\'s winch is unhooked');
+  // the one case that rejoins without asking: this tab joined the room itself, then reloaded (a map switch)
+  await B.reload();
+  const back = await B.waitForFunction(() => window.__net?.session?.state.code, null, { timeout: 120000 }).then(() => true).catch(() => false);
+  check(back && !(await B.evaluate(() => !!document.querySelector('#lrNet [data-act=join-offer]'))), 'a reload in the tab that joined the room goes straight back in (no second ask)');
+  for (let i = 0; i < 40; i++) { if (await A.evaluate(() => [...window.__net.session.debug().remotes.values()].some((R) => R.shown))) break; await sleep(500); }
   // B leaves: its truck disappears from A
   await B.evaluate(() => window.__net.session.leave());
   let gone = false;

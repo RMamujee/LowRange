@@ -82,7 +82,7 @@ export function createSession(ctx) {
       players.push({ name: p.name || 'Joining...', where, ping: p.ping, color: colorOf(p.id), otherMap: p.state === 'ok' && p.map && p.map !== ctx.mapId ? p.map : null, otherMapName: p.map ? mapName(p.map) : '' });
     }
     const bests = [...S.bests.values()].sort((a, b) => a.trail.localeCompare(b.trail)).map((b) => ({ trail: b.map === ctx.mapId ? b.trail : `${b.trail} (${mapName(b.map)})`, who: b.who, time: fmtTime(b.time) + (b.assisted ? ' W' : '') }));
-    return { name: S.name, code: S.code, busy: S.busy, status: S.status, error: S.error, copied: S.copied, players, bests, mapName: mapName(ctx.mapId) };
+    return { name: S.name, code: S.code, offer: S.code ? null : S.offer, busy: S.busy, status: S.status, error: S.error, copied: S.copied, players, bests, mapName: mapName(ctx.mapId) };
   }
   const note = (t, secs) => ui.note(t, secs);
 
@@ -90,6 +90,7 @@ export function createSession(ctx) {
   async function join(code, created) {
     if (S.busy) return;
     if (S.room) await leave(false);
+    S.offer = null;
     S.busy = true; S.error = ''; S.status = created ? 'Opening a room...' : `Joining room ${code}...`; ui.render();
     try {
       await window.lowrange?.enableNetwork?.(); // desktop app: the shell lets the signalling connections out only after this
@@ -109,6 +110,7 @@ export function createSession(ctx) {
     } catch (e) {
       S.error = `Could not open the room: ${String(e?.message || e).slice(0, 120)}`;
       S.room = null; S.transport = null; S.code = null;
+      await window.lowrange?.disableNetwork?.();
     }
     S.busy = false; ui.render();
   }
@@ -127,6 +129,7 @@ export function createSession(ctx) {
     S.req = null; S.ask = null; S.status = ''; S.error = ''; S.copied = false;
     if (user) { try { sessionStorage.removeItem(ROOM_KEY); } catch { /* no session storage */ } setRoomParam(null); }
     await room.leave();
+    await window.lowrange?.disableNetwork?.(); // desktop app: nothing may leave the machine again
     if (user) note('Left the room');
     ui.render();
   }
@@ -184,7 +187,7 @@ export function createSession(ctx) {
     ui.render();
   }
   function onLeave(p, why) {
-    if (p.name) note(`${p.name} ${why === 'lost' ? 'lost connection' : why === 'ignored' ? 'was ignored (flooding)' : 'left'}`);
+    if (p.name) note(`${p.name} ${why === 'lost' ? 'lost connection' : why === 'ignored' ? 'was ignored (flooding)' : why === 'full' ? 'could not join (room full)' : 'left'}`);
     if (S.tow?.id === p.id) dropTow(null, true);
     if (S.line?.id === p.id) unhookMine(true);
     if (S.req?.id === p.id) { S.req = null; ui.setPrompt(null); }
@@ -444,7 +447,10 @@ export function createSession(ctx) {
   }
 
   return {
-    frame, open: () => ui.open(), join: (c) => { const k = parseRoomCode(c); return k ? join(k, false) : Promise.resolve(); }, leave: () => leave(true), get state() { return uiState(); },
+    frame, open: () => ui.open(),
+    // an invite link: the panel opens with the code, and nothing connects until the player presses Join
+    offer: (c) => { const k = parseRoomCode(c); if (!k || S.room) return; S.offer = k; ui.codeDraft = k; ui.open(); },
+    join: (c) => { const k = parseRoomCode(c); return k ? join(k, false) : Promise.resolve(); }, leave: () => leave(true), get state() { return uiState(); },
     // tests / console
     debug: () => ({ S, ui, remotes: S.remotes, ctx }),
   };

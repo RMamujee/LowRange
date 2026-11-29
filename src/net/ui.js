@@ -77,7 +77,7 @@ export class NetUi {
     this.feedTimers = new Set();
   }
   get isOpen() { return !this.root.classList.contains('hidden'); }
-  open() { this.root.classList.remove('hidden'); this.render(); this.box.querySelector('button.primary, input, button')?.focus({ preventScroll: true }); }
+  open() { this.root.classList.remove('hidden'); this.render(); (this.box.querySelector('button.primary') || this.box.querySelector('input, button'))?.focus({ preventScroll: true }); }
   close() { this.root.classList.add('hidden'); if (this.root.contains(document.activeElement)) document.activeElement.blur(); }
 
   // a line in the feed for a few seconds (text only)
@@ -115,8 +115,14 @@ export class NetUi {
     status.setAttribute('aria-live', 'polite');
     b.appendChild(status);
     if (!s.code) {
+      if (s.offer) { // an invite link: nothing has connected yet; joining is the player's choice
+        b.appendChild(el('p', '', `You were invited to room ${s.offer}. Joining connects you to its players, who will see your IP address.`));
+        const r0 = el('div', 'row');
+        const jo = btn(`Join room ${s.offer}`, () => this.h.join(s.offer), 'primary'); jo.dataset.act = 'join-offer'; jo.disabled = s.busy; r0.appendChild(jo);
+        b.appendChild(r0);
+      }
       const r1 = el('div', 'row');
-      const cr = btn('Create room', () => this.h.create(), 'primary'); cr.dataset.act = 'create'; cr.disabled = s.busy; r1.appendChild(cr);
+      const cr = btn('Create room', () => this.h.create(), s.offer ? '' : 'primary'); cr.dataset.act = 'create'; cr.disabled = s.busy; r1.appendChild(cr);
       b.appendChild(r1);
       const r2 = el('div', 'row');
       r2.appendChild(el('span', '', 'Room code'));

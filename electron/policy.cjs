@@ -28,14 +28,18 @@ function isAllowedExternal(url) {
     EXTERNAL_ALLOW.has(u.hostname.replace(/^www\./, ''));
 }
 
-// Multiplayer (src/net/): once the player opens it, the page may reach the public signalling relays
-// (secure WebSockets, any host: the relay list belongs to the networking library and changes with it).
-// Nothing else ever leaves the machine; the peer-to-peer game data itself goes over WebRTC (UDP), which
-// is not a web request. wss: only, no credentials in the URL.
+// Multiplayer (src/net/): while the player is in a room, the page may reach the game's signalling relays
+// and nothing else: exactly the hosts in electron/relays.json (the list src/net/transport.js hands to the
+// networking library), as wss:// on the default port, no credentials. The peer-to-peer game data itself
+// goes over WebRTC (UDP), which is not a web request.
+const RELAY_HOSTS = Object.freeze(require('./relays.json').relays.map((h) => String(h).toLowerCase()));
+const RELAY_SET = new Set(RELAY_HOSTS);
 function isAllowedNet(url) {
   let u;
   try { u = new URL(url); } catch { return false; }
-  return u.protocol === 'wss:' && !u.username && !u.password && u.hostname.includes('.');
+  return u.protocol === 'wss:' && !u.username && !u.password && !u.port && RELAY_SET.has(u.hostname.toLowerCase());
 }
+// the CSP's connect-src entries for them
+const relayCsp = () => RELAY_HOSTS.map((h) => `wss://${h}`).join(' ');
 
-module.exports = { EXTERNAL_ALLOW, resolveAppPath, isAllowedExternal, isAllowedNet };
+module.exports = { EXTERNAL_ALLOW, RELAY_HOSTS, resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp };

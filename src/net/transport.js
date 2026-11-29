@@ -13,7 +13,7 @@
 //   t.leave() -> Promise
 //
 // 'p2p' (default): WebRTC data channels with Trystero's Nostr strategy: the offer / answer goes over
-// public Nostr relays (several at once, end-to-end encrypted with the room code as the password), then
+// public Nostr relays (the eight in electron/relays.json, all at once, end-to-end encrypted with the room code as the password), then
 // browsers talk directly. No server of our own, no account, no cost. Trystero opens one reliable,
 // ordered data channel per peer (it has no unreliable option), so the 20 Hz snapshot rides on it too.
 // Public STUN servers find each browser's public address; there is no TURN relay (none is free), so
@@ -24,13 +24,16 @@
 // (?net=loop), optionally with artificial delay / jitter / loss (?netlag=150&netjit=40&netloss=0.05).
 // Same interface and the same message checks downstream.
 import { APP_ID, MAX_PEERS } from './protocol.js';
+import RELAY_LIST from '../../electron/relays.json' with { type: 'json' };
 
 // free public STUN (address discovery only; nothing is relayed through them)
 export const ICE = [
   { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.nextcloud.com:443' },
 ];
-export const RELAY_REDUNDANCY = 8; // Nostr relays used at once (Trystero's default is 5)
+// The signalling relays: exactly these, all at once (Trystero's own default list is never contacted). One
+// list in electron/relays.json, also what the desktop shell allows and puts in its CSP.
+export const RELAYS = Object.freeze(RELAY_LIST.relays.map((h) => `wss://${h}`));
 export const MAX_RECEIVE = 64 * 1024; // bytes a peer may push at us in one message (Trystero enforces it)
 
 export async function createTransport(kind, o) {
@@ -41,7 +44,7 @@ async function trysteroTransport({ roomId, password, onError }) {
   const { joinRoom, getRelaySockets } = await import('trystero'); // the Nostr strategy (package 'trystero' = @trystero-p2p/nostr)
   const room = joinRoom({
     appId: APP_ID, password, identity: 'none', maxUsers: MAX_PEERS + 1, maxReceiveBytes: MAX_RECEIVE,
-    rtcConfig: { iceServers: ICE }, relayConfig: { redundancy: RELAY_REDUNDANCY, warnOnRelayFailure: false },
+    rtcConfig: { iceServers: ICE }, relayConfig: { urls: [...RELAYS], warnOnRelayFailure: false },
   }, roomId);
   room.onError?.((e) => onError?.({ code: String(e?.code ?? 'error'), message: String(e?.message ?? '').slice(0, 200), peerId: e?.peerId }));
   await room.ready;

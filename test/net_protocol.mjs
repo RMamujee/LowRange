@@ -187,5 +187,33 @@ function fakeTransport() {
   try { T.msg({ t: 'hello' }, 'ghost'); T.state(new Uint8Array(85), 'ghost'); T.left('ghost'); } catch { rThrew++; }
   check(rThrew === 0, 'room: fuzzed snapshots and messages from a peer, and from an unknown id: nothing throws');
 }
+// ---------------- 4. one peer can speak only for itself
+{
+  let t = 0; const T = fakeTransport(), ev = [];
+  const mk = () => new Room({ transport: T, me: () => ({ name: 'Me', map: 'park', car: { id: 'lc70', cfg: 1 } }), ids: IDS, now: () => t, on: { leave: (p, why) => ev.push(`leave:${p.id}:${why}`), info: () => {}, full: () => ev.push('full'), line: () => {}, tow: (p, m) => ev.push(`tow:${p.id}:${m.op}`), run: () => {} } });
+  const hello = (id, name) => T.msg({ t: 'hello', v: PROTO, name, map: 'park', car: { id: 'taco', cfg: 1 } }, id);
+  const room = mk(); room.start();
+  T.join('good'); hello('good', 'Good'); T.join('evil'); hello('evil', 'Evil'); T.join('late');
+  t += 1000;
+  T.msg({ t: 'full' }, 'evil');
+  check(!ev.includes('full') && room.peers.has('good') && room.peers.has('evil'), "an established peer's 'full' is ignored: we stay, and so does everyone");
+  T.msg({ t: 'bad', v: 99 }, 'evil');
+  check(room.peers.get('evil').state === 'ok' && room.peers.get('good').state === 'ok', "an established peer's 'bad' changes nobody's standing");
+  T.msg({ t: 'bye', who: 'good' }, 'evil');
+  check(!room.peers.has('evil') && room.peers.has('good') && room.peers.has('late') && ev.includes('leave:evil:left') && !ev.some((e) => e.startsWith('leave:good')), "'bye' removes only its sender");
+  T.join('evil2'); hello('evil2', 'Evil');
+  T.msg({ t: 'line', target: 'good' }, 'evil2');
+  check(room.peers.get('evil2').line?.target === 'good' && room.peers.get('good').line === null, "a 'line' message only describes the sender's own line (it changes nothing about the peer it names)");
+  T.msg({ t: 'tow', op: 'release' }, 'evil2');
+  check(ev.includes('tow:evil2:release') && room.peers.has('good'), "a 'tow' message is handed on as from its sender only (the session acts on it only for a line with that sender)");
+  T.msg({ t: 'full' }, 'late'); // not established yet, but we already have players in the room
+  check(!ev.includes('full') && !room.peers.has('late') && ev.includes('leave:late:full') && room.peers.has('good'), "'full' from a peer still joining, while we have players: that peer is dropped, we stay");
+  t += ROOM.JOIN_WINDOW;
+  const r2 = mk(); const T0 = T; T0.h.join.length = T0.h.leave.length = T0.h.msg.length = T0.h.state.length = 0; ev.length = 0; r2.start();
+  T.join('x'); T.msg({ t: 'full' }, 'x');
+  check(ev.includes('full'), "'full' from the first peer right after we joined (no one else here): the room is full, we are turned away");
+  t += ROOM.JOIN_WINDOW + 1; ev.length = 0; T.join('y'); T.msg({ t: 'full' }, 'y');
+  check(!ev.includes('full') && ev.includes('leave:y:full'), "'full' long after we joined: only that peer is dropped");
+}
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

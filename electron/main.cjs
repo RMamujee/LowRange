@@ -8,7 +8,7 @@
 const { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { resolveAppPath, isAllowedExternal, isAllowedNet } = require('./policy.cjs');
+const { resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp } = require('./policy.cjs');
 
 const APP_ID = 'com.rmamujee.lowrange';
 const SCHEME = 'app';
@@ -23,7 +23,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' data: blob: wss:", // wss: the multiplayer signalling relays, let out only after the player opens Multiplayer (netOn below)
+  `connect-src 'self' data: blob: ${relayCsp()}`, // the multiplayer signalling relays (electron/relays.json) only, let out only while in a room (netOn below)
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",
@@ -156,6 +156,7 @@ function start() {
     cb({ cancel: !ok });
   });
   ipcMain.handle('lowrange:enable-net', (e) => { if (!fromApp(e)) return false; netOn = true; return true; });
+  ipcMain.handle('lowrange:disable-net', (e) => { if (!fromApp(e)) return false; netOn = false; return true; }); // left the room
 
   ipcMain.handle('lowrange:toggle-fullscreen', (e) => {
     if (!fromApp(e)) return false;

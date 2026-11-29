@@ -1,0 +1,13 @@
+{
+  "about": "Multiplayer signalling: the public Nostr relays the game uses, and the only hosts the desktop shell lets it reach (and lists in its CSP). One list for both: src/net/transport.js hands it to Trystero, electron/policy.cjs and main.cjs allow exactly these. Hosts only, reached as wss://<host>/ on the default port.",
+  "relays": [
+    "relay.primal.net",
+    "relay.snort.social",
+    "relay.nostr.net",
+    "nostr.azzamo.net",
+    "relay.ditto.pub",
+    "nostr.data.haus",
+    "relay.mostro.network",
+    "bucket.coracle.social"
+  ]
+}
