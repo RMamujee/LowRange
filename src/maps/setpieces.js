@@ -24,7 +24,7 @@
 // 0.75 m; test/ledgeclimb.mjs): lips on climbs 0.25-0.45 m, rounded or chamfered where higher;
 // side tilts up to about 22 degrees before kickers (it tips at about 38); squeezes 2.45 m and up
 // (1.86 m over its tyres). Passability is proved per piece by test/setpieces.mjs.
-import { clamp, smooth, lerp, fbm } from './common.js';
+import { clamp, smooth, lerp, fbm, rng } from './common.js';
 
 export const SP = (name, type, len, o = {}) => ({ name, type, len, ...o });
 
@@ -65,8 +65,8 @@ const DEF = {
   dome:     { height: 2.4, lat: 1.8, ra: 7.5, rb: 5.2, skirt: 0.3 },
   wedge:    { depth: 1.6, wall: 4.4, groove: 0.45, meander: 1.0, chocks: 4, fall: -1.2 },
   spine:    { height: 1.3, half: 4.5, swing: 3.0, crest: [0.25, 0.7] },
-  shelf:    { tilt: [0.42, -0.24], kick: [0.3, 0.48], drop: 1 },
-  squeeze:  { opening: [2.6, 2.75], floor: [0.3, 0.4], gates: 2, wall: [1.6, 3.4] },
+  shelf:    { tilt: [0.38, -0.22], kick: [0.28, 0.42], drop: 1 },
+  squeeze:  { opening: [2.7, 2.85], floor: [0.3, 0.4], gates: 2, wall: [1.6, 3.4] },
   holes:    { depth: [0.5, 0.72], radius: [1.3, 1.75], pitch: 2.9, spacing: 2.6, hump: 0.35 },
   columns:  { rise: 1.4, jitter: 0.16, r: [0.55, 0.7], tall: 0.1, gapP: 0.06 },
   choke:    { pinch: 3.0, ramp: [0.3, 0.44, 0.58], giants: 6, rise: 0.7 },
@@ -75,7 +75,7 @@ const DEF = {
   tube:     { depth: 1.9, width: 5.6, arch: 6.5, clear: 3.2 },
   fins:     { n: 3, h: [1.5, 2.4], low: [0.26, 0.32], angle: 0.5, saddle: 0.3 },
   stairs:   { treads: 4, lip: [0.32, 0.5], seam: 0.45 },
-  twist:    { rise: 2.6, tilt: 0.36, kick: [0.32, 0.5] },
+  twist:    { rise: 2.4, tilt: 0.3, kick: [0.26, 0.4] },
   potholes: { depth: [0.7, 1.0], radius: [1.7, 2.4], n: 7, lip: 0.26 },
   tors:     { giants: 5, size: [3.0, 4.8], dome: 1.8 },
 };
@@ -100,7 +100,7 @@ const TYPES = {
       // the exit lip: broken plates across the climb-out, each with its own lip
       X.plateRow(c, c.s0 + L * 0.68, c.s0 + L * 0.84, P.exitLip, { cols: [3, 4], skew: 0.45, crack: [0.22, 0.36] });
       // two blocks at the drop-in
-      for (let k = 0; k < 2; k++) X.block(c, c.s0 + L * (0.2 + 0.06 * k), X.latIn(c.s0 + L * 0.2, X.R()), 1.1 + X.R() * 0.6, 0.42 + X.R() * 0.2);
+      for (let k = 0; k < 2; k++) X.round(c, c.s0 + L * (0.2 + 0.06 * k), X.latIn(c.s0 + L * 0.2, X.R()), 1.1 + X.R() * 0.5, 0.3 + X.R() * 0.12);
     },
   },
   // A blind crest: a steep climb to a narrow hump, rock piled on the far side where you can't see.
@@ -207,7 +207,7 @@ const TYPES = {
     rocks: (X, c, P) => {
       for (let g = 0; g < P.gates; g++) {
         const u = c.len * (0.28 + (0.5 * g) / Math.max(1, P.gates - 1)), s = c.s0 + u, w = c.half(u), side = (g % 2 ? 1 : -1) * (P.side ?? 1);
-        const gap = lerp(P.opening[0], P.opening[1], X.R()), mid = side * lerp(0.3, 1.0, X.R()), skew = -side * (0.22 + X.R() * 0.16); // (the second gap a truck-turn on: an S through both)
+        const gap = lerp(P.opening[0], P.opening[1], X.R()), mid = side * lerp(0.3, 0.8, X.R()), skew = -side * (0.22 + X.R() * 0.16); // (the second gap a truck-turn on: an S through both)
         X.gate(c, s, mid, gap, skew, P.wall);
         // a rock in the floor of the gap under one wheel track: that tyre climbs it and the truck leans towards a wall
         X.round(c, s + (X.R() - 0.5) * 0.6, mid + (X.R() < 0.5 ? -1 : 1) * 0.72, 0.7 + X.R() * 0.15, lerp(P.floor[0], P.floor[1], X.R()));
@@ -620,7 +620,7 @@ function builder(t, kit, R, env) {
       // (one under each wheel track in turn, each a little higher: a cross-axle climb; the diffs pass between)
       P.ramp.forEach((top, k) => { const sd = k % 2 ? 1 : -1; X.round(c, sm - 2.6 + k * 1.9, mid + sd * (0.8 + (R() - 0.5) * 0.1), 1.0 + R() * 0.15, top); });
       // a chockstone across the pinch overhead, resting on the giants' shoulders (3 m clear)
-      { const g = W(sm, mid, 0)[1], Pp = []; for (let k = 0; k < 14; k++) { const th = R() * 6.28, u = R() * 2 - 1, rr = Math.sqrt(1 - u * u); const q = at(sm + Math.cos(th) * rr * 0.8, mid + Math.sin(th) * rr * (P.pinch / 2 + 1.0)); Pp.push([q.x, g + 4.3 + u * 0.6, q.z]); } if (hull(Pp)) feat(c, 'chockstone', sm, mid, 4.3); }
+      { const g = W(sm, mid, 0)[1], Pp = []; for (let k = 0; k < 14; k++) { const th = R() * 6.28, u = R() * 2 - 1, rr = Math.sqrt(1 - u * u); const q = at(sm + Math.cos(th) * rr * 0.8, mid + Math.sin(th) * rr * (P.pinch / 2 + 1.0)); Pp.push([q.x, g + 4.3 + u * 0.6, q.z]); } if (hull(Pp, { overhead: true })) feat(c, 'chockstone', sm, mid, 4.3); }
       X.field(c, c.s0 + 0.5, c.s1 - 0.5, { density: 0.3, style: 'round', big: 0.08, slab: 0.05, avoid: (s, lat) => Math.abs(s - sm) < 4 && Math.abs(lat - mid) < 1.8 });
     },
     // a drop-off (see TYPES.drop)
@@ -665,7 +665,7 @@ function builder(t, kit, R, env) {
         }
         // (the legs reach down to the trench sides)
         if (k === 0 || k === N - 1) for (const u of [u0, u1]) { const lat = vt + (k === 0 ? -1 : 1) * (half + 1.2), q = at(c.s0 + u, lat); Pp.push([q.x, H(q.x, q.z) - 0.6, q.z]); }
-        if (hull(Pp, { arch: true })) feat(c, 'roof', c.s0 + (u0 + u1) / 2, vt, P.clear + 1.2);
+        if (hull(Pp, { arch: true, overhead: k > 0 && k < N - 1 })) feat(c, 'roof', c.s0 + (u0 + u1) / 2, vt, P.clear + 1.2);
       }
       // the trench floor: rubble; the roof fallen in after the arch: tilted slabs to climb out over
       X.field(c, c.s0 + L * 0.22, c.s0 + ua - 0.5, { density: 0.7, style: 'angular', big: 0.03, slab: 0.3, within: (lat) => Math.abs(lat - vt) < half - 0.4 });
@@ -674,8 +674,8 @@ function builder(t, kit, R, env) {
         const w = Math.min(P.width + 2, 2.4 + R() * 1.6);
         X.plateAt(c, c.s0 + u, vt + (R() - 0.5) * 2.4, 2.4 + R() * 0.8, w, (R() - 0.5) * 0.7, [0.3 + R() * 0.12, 0.05 + R() * 0.2], { bev: 0.1 });
       }
-      // the roof's solid shoulders either side of the trench, before and after the arch: no way round
-      for (const sd of [-1, 1]) for (let u = L * 0.2; u < L * 0.95; u += 2.2 + R() * 0.8) {
+      // the roof's solid shoulders either side of the trench up to the end of the standing roof: no way round
+      for (const sd of [-1, 1]) for (let u = L * 0.2; u < ub + 1.5; u += 2.2 + R() * 0.8) {
         const w = c.halfSide(u, sd), lat = vt + sd * (half + 0.7 + R() * 0.5);
         if (sd * lat > w + 1) continue;
         const sz = Math.max(1.4, Math.min(2.8, (w - sd * lat) + 2.2));
@@ -797,10 +797,15 @@ function builder(t, kit, R, env) {
       const ds = 0.5, dl = 0.25, nS = Math.max(2, Math.ceil((s1 - s0) / ds) + 1), wMax = t.maxHalf + 1, nL = Math.ceil((2 * wMax) / dl) + 1;
       const hAt = (q, s, l) => { const d = Math.hypot(s - q.s, l - q.lat), r = q.rad * 1.15; return d >= r ? 0 : q.top * Math.sqrt(1 - (d / r) ** 2); }; // (a little wide: hulls bulge past their nominal size)
       const lim = (q) => (q.round ? 0.52 : 0.38);
+      // (the grid is worked out once, then only the rows round the rock that was cut are redone)
+      const cost = new Float32Array(nS * nL), who = new Array(nS * nL), midAt = new Uint8Array(nS * nL);
+      let dirty = [s0 - 9, s1 + 9];
       for (let pass = 0; pass < 40; pass++) {
-        const cost = new Float32Array(nS * nL).fill(9), who = new Array(nS * nL), midAt = new Uint8Array(nS * nL);
         for (let i = 0; i < nS; i++) {
-          const s = s0 + i * ds, [a, b] = span(s, 1.1), near = recs.filter((q) => Math.abs(q.s - s) < q.rad + 0.5);
+          const s = s0 + i * ds;
+          if (s < dirty[0] || s > dirty[1]) continue;
+          for (let j = 0; j < nL; j++) { cost[i * nL + j] = 9; who[i * nL + j] = undefined; midAt[i * nL + j] = 0; }
+          const [a, b] = span(s, 1.1), near = recs.filter((q) => Math.abs(q.s - s) < q.rad + 0.5);
           for (let j = 0; j < nL; j++) {
             const lat = -wMax + j * dl;
             if (lat < a || lat > b) continue;
@@ -832,6 +837,7 @@ function builder(t, kit, R, env) {
         const q = who[wi];
         if (!q) return;
         const k = recs.indexOf(q); recs.splice(k, 1);
+        dirty = [q.s - q.rad - 0.6, q.s + q.rad + 0.6];
         const want = q.top > 0.9 ? 0 : Math.min(q.top, midAt[wi] ? 0.2 : lim(q) - 0.06);
         const ri = kit.rocks.indexOf(q.r);
         if (want <= 0.12) { if (ri >= 0) kit.rocks.splice(ri, 1); }
@@ -843,9 +849,15 @@ function builder(t, kit, R, env) {
 }
 
 // Every rock of a set-piece trail: the pieces, the breathers between them, the corridor's edges.
-export function pieceRocks(t, kit, R, env) {
+export function pieceRocks(t, kit, R0, env) {
+  // (every piece draws from its own random stream, seeded by the trail and the piece's name, so editing
+  // one piece never reshuffles the rock of the others; breathers and edges from the trail's stream)
+  let Rc = R0;
+  const R = () => Rc();
+  const seedOf = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
   const X = builder(t, kit, R, env);
-  for (const c of t.cruxes) TYPES[c.type].rocks(X, c, c.P);
+  for (const c of t.cruxes) { Rc = rng(seedOf(`${t.name}/${c.name}`)); TYPES[c.type].rocks(X, c, c.P); }
+  Rc = R0;
   // breathers: patchy bedrock (low plates breaking through the ground) and a few loose-lying rocks,
   // never a clean road but a rest between the pieces
   const ends = 14, marks = [ends, ...t.cruxes.flatMap((c) => [c.s0 - 1, c.s1 + 1]), t.length - ends];

@@ -91,6 +91,7 @@ export function rockRecords(rocks) {
     }
     const ground = heightAt(r.x, r.z);
     if (top < ground + 0.05) continue; // buried: part of the ground
+    if (r.overhead) continue; // a roof overhead (an arch's span, a wedged chockstone): a winch line passes under it
     const cut = top - 0.35 * (top - bot);
     out.push({ x: r.x, z: r.z, r: reach, top, ground, embed: !!r.embed, ledge: !!r.ledge, hull: hull2(W.map((q) => [q[0], q[2]])), upper: W.filter((q) => q[1] >= cut) });
   }

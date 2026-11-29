@@ -447,7 +447,7 @@ export const TRAILS = [
     pts: [fromCoast(-2.18), orp(300, -2.2), orp(276, -2.27), orp(268, -2.4), orp(266, -2.54), orp(250, -2.64), orp(232, -2.58), orp(228, -2.44), orp(222, -2.3), orp(210, -2.2), orp(194, -2.26), orp(190, -2.42), orp(195, -2.6), orp(208, -2.74), orp(240, -2.82), orp(282, -2.84), fromCoast(-2.86)],
     cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
     crawl: { base: [5.5, 5.5], start: 24, pieces: [
-      SP('Clinker Apron', 'field', 22, { style: 'mixed', big: 0.08, slab: 0.35, density: 0.75 }),
+      SP('Clinker Gully', 'wedge', 22, { w: [4.8, 4.8], fall: 0.6 }),
       SP('Tumulus', 'dome', 26, { lat: -1.6, gap: 12 }),
       SP('The Skylight', 'tube', 26, { gap: 12 }),
       SP('Pressure Crack', 'crack', 20, { gap: 12 }),
@@ -455,16 +455,16 @@ export const TRAILS = [
       SP('Tree Molds', 'holes', 18, { radius: [1.2, 1.5], depth: [0.44, 0.58], pitch: 2.7, spacing: 2.5, hump: 0.25, gap: 12 }),
       SP('Spatter Wall', 'squeeze', 18, { w: [5.2, 5.2], gates: 2, gap: 12 }),
       SP('Lava Twist', 'twist', 22, { gap: 12 }),
-      SP('Kipuka Drop', 'drop', 18, { gap: 12 }),
       SP('Pahoehoe Spine', 'spine', 24, { gap: 12 }),
       SP('Pressure Ridge', 'crest', 22, { height: 2.2, gap: 12 }),
+      SP('Kipuka Drop', 'drop', 18, { gap: 12 }), // (on the way back down to the coast: a drop needs a falling hillside)
       SP('Pit Crater', 'bowl', 22, { depth: 2.2, gap: 12 }),
       SP('Lava Choke', 'choke', 22, { w: [4.6, 4.6], gap: 12 }),
       SP('Flow Steps', 'stairs', 20, { treads: 4, gap: 12 }),
     ] } }),
   // Fernfall Gorge (double black, 2026-11-28): from the coast road at West Cove up a jungle gorge to
   // Ember Pass Road's second hairpin: mossy boulders, a creek gully, a waterfall, a root-choked boulder
-  // jam, an undercut bank, a moss dome, a punchbowl.
+  // jam, an undercut bank, a moss dome, plunge pools.
   buildPath({ name: 'Fernfall Gorge', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'river', maxGrade: 0.3, win: 6,
     pts: [fromCoast(3.04), orp(300, 3.03), orp(282, 2.95), orp(262, 2.92), orp(246, 2.99), orp(242, 3.1), orp(232, -3.08), orp(216, -3.0), orp(200, -3.06), orp(192, 3.1), orp(182, 3.0), orp(168, 2.95), orp(160, 3.05), orp(170, -3.02), orp(176, -2.9), orp(169, -2.75), orp(155, -2.74), orp(147, -2.86), roadNear(MOUNTAIN, -134, -28)],
     cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
@@ -474,12 +474,12 @@ export const TRAILS = [
       SP('Fernfall', 'stairs', 22, { treads: 5, gap: 11 }),
       SP('Root Cellar', 'choke', 24, { w: [4.6, 4.6], gap: 11 }),
       SP('Undercut Bank', 'shelf', 24, { gap: 11 }),
-      SP('Gorge Holes', 'holes', 18, { gap: 11 }),
+      SP('Gorge Holes', 'holes', 18, { depth: [0.42, 0.58], hump: 0.25, gap: 11 }),
       SP('Moss Dome', 'dome', 24, { lat: 1.6, gap: 11 }),
       SP('Slick Crest', 'crest', 22, { gap: 11 }),
       SP('Fern Slab', 'slab', 24, { rise: 2.6, gap: 11 }),
       SP('The Pinch', 'squeeze', 18, { w: [5.2, 5.2], gates: 2, side: -1, gap: 11 }),
-      SP('Punchbowl', 'bowl', 22, { gap: 11 }),
+      SP('Plunge Pools', 'potholes', 22, { gap: 11 }),
     ] } }),
 ];
 // wide crawls: corridor widths, lines, cruxes (src/maps/widecrawl.js); the shoulder is where the corridor edge fades into the ground

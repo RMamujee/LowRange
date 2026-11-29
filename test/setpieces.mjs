@@ -10,14 +10,15 @@
 // degrees off the trail): steps over the rig's climb are dear, roll over about 24 degrees very dear,
 // a housing or belly on rock dear. The driver steers the front axle onto the line 1.3 m ahead
 // (4-Low, both lockers, aired down, 0.4-1.2 m/s, slower where the line is hard); stuck for 10 s it
-// backs off 3 s and re-plans from where it is with the spot made dear (at most 14 times).
+// backs off 3 s (5.5 s from the fourth time) and re-plans with the spot made dear (at most 14 times on a piece, 40 end to end;
+// eight times in a row at one spot and it gives up).
 //
 // There is no lane and no marked line on these trails: the line is the planner's own reading of
 // the rock, as a driver's would be. It is proof that a way exists for the rig, not a route.
 //
 // usage: MAP=jungle|desert node test/setpieces.mjs [rig=lc70] [trail filter] [piece filter | * | all | audit]
 //   piece filter (`*`: every piece): drive each matching piece on its own (spawned 6 m before it, done
-//   3 m past it, 120 s each); `all` (default): the whole trail end to end (1500 s); `audit`: no driving
+//   3 m past it, 120 s each); `all` (default): the whole trail end to end (1800 s); `audit`: no driving
 //   (see below). ASSERT=1: exit 1 unless every run finished / the audit passed. DEBUG=1: state every
 //   2 s and what it is stuck on. LINE=1: print the planned line. SECS=<n>: time per run.
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -103,7 +104,7 @@ function plan(S, C, i0, i1, startJ, dear) {
   return { line: out, cost: bv / n };
 }
 
-function drive(t, S, C, sA, sB, secs) {
+function drive(t, S, C, sA, sB, secs, maxRec = 14) {
   const i0 = Math.max(0, Math.floor(sA / DS)), i1 = Math.min(S.nS - 1, Math.ceil(sB / DS)), dear = new Map();
   let { line } = plan(S, C, i0, i1, null, dear);
   if (process.env.LINE) { let o = ''; for (let i = i0; i <= i1; i += 10) o += `${(i * DS).toFixed(0)}:${line[i].toFixed(1)} `; console.log('    line', o); }
@@ -131,8 +132,11 @@ function drive(t, S, C, sA, sB, secs) {
         if (backing <= 0) lastT = el;
       } else {
         if (el - lastT > 10) {
-          if (recov >= 14) break;
-          recov++; backing = 3; stuckAt.push(+s.toFixed(0));
+          const last = stuckAt.slice(-8); if (recov >= maxRec || (last.length === 8 && Math.max(...last) - Math.min(...last) < 3)) break; // (given up: out of tries, or eight in a row at one spot)
+          recov++; stuckAt.push(+s.toFixed(0));
+          // (later tries back further, and after three at one spot well back, for room to come at it from another side)
+          const near3 = stuckAt.length >= 3 && stuckAt.slice(-3).every((q) => Math.abs(q - s) < 3);
+          backing = near3 ? 9 : recov > 3 ? 5.5 : 3;
           if (process.env.DEBUG) { // what it is stuck on: each part's contacts
             const parts = [['chassis', car.chassis], ['frontAxle', car.axles[0]?.body], ['rearAxle', car.axles[1]?.body], ...car.wheels.map((w, k) => ['wheel' + k, w])];
             for (const [nm, b] of parts.filter((q) => q[1])) for (let k = 0; k < b.numColliders(); k++) { const col = b.collider(k); world.contactPairsWith(col, (o) => world.contactPair(col, o, (m) => { let n = 0; for (let q = 0; q < m.numContacts(); q++) if (m.contactDist(q) < 0.02) n++; if (n) console.log(`      ${nm} touches ${terrain.rockHandles.has(o.handle) ? 'rock' : o.handle === terrain.ground.handle ? 'ground' : 'other'} (${n} pts)`); })); }
@@ -141,7 +145,7 @@ function drive(t, S, C, sA, sB, secs) {
           const pc = pathPoint(t, s), latNow = (p.x - pc.x) * -pc.tz + (p.z - pc.z) * pc.tx, jc = Math.round(latNow / DL) + S.half;
           for (let ii = Math.max(0, Math.floor((s - 0.5) / DS)); ii < Math.min(S.nS, Math.ceil((s + 5) / DS)); ii++) for (let jj = jc - 5; jj <= jc + 5; jj++) dear.set(ii * S.nL + jj, (dear.get(ii * S.nL + jj) || 0) + 25 + 10 * recov);
           const si = Math.max(i0, Math.floor((s - 3) / DS));
-          ({ line } = plan(S, C, si, i1, recov % 3 === 0 ? null : jc, dear)); // (mostly from where the truck is; every third time anywhere)
+          ({ line } = plan(S, C, Math.max(i0, si - (near3 ? 20 : 0)), i1, near3 || recov % 3 === 0 ? null : jc, dear)); // (mostly from where the truck is; every third time, or stuck again at one spot, anywhere)
           continue;
         }
         d.gear = 1;
@@ -214,7 +218,7 @@ for (const t of trails) {
   const t0 = Date.now(), S = surface(t), C = costField(t, S);
   console.log(`${t.name} (${t.length.toFixed(0)} m, ${t.pieces.length} pieces; surface + costs ${((Date.now() - t0) / 1000).toFixed(0)} s) ${rigId}`);
   if (pf === 'all') {
-    const r = drive(t, S, C, 4, t.length - 6, +(process.env.SECS || 1500));
+    const r = drive(t, S, C, 4, t.length - 6, +(process.env.SECS || 1800), 40);
     console.log(`  END TO END ${r.done ? `done in ${r.el.toFixed(0)} s (${(r.el / 60).toFixed(1)} min)` : `${r.flipped ? 'ROLLED' : 'STUCK'} at s ${r.best.toFixed(0)} after ${r.el.toFixed(0)} s`}, recoveries ${r.recov}${r.stuckAt.length ? ' [' + r.stuckAt.join(',') + ']' : ''}, worst roll ${r.maxRoll.toFixed(0)} deg`);
     if (!r.done) fails++;
     for (const c of t.pieces) { const inP = r.stuckAt.filter((q) => q >= c.s0 - 3 && q <= c.s1 + 1).length; if (inP) console.log(`    ${c.name}: ${inP} recoveries`); }
