@@ -980,7 +980,7 @@ export class Vehicle {
     // [tyre pressure] a bead unseated by a hard corner / side hit on very soft tyres: a flat (repair fixes it)
     for (const i of this.tyre.post(this, patches, h)) {
       this.health.tire[i] = Math.min(this.health.tire[i], 0.3);
-      this.damageEvents.push(`Bead popped: ${TyrePressure.NAMES[i]} tyre is flat. Backspace repairs`);
+      this.damageEvents.push(`Bead popped: ${TyrePressure.NAMES[i]} tyre is flat. Backspace respawns repaired`);
     }
     if (this.terrain.mud) this.mudWork(h, patches); // [mud] ruts, digging, churn
     // engine torque reaction rolls the chassis

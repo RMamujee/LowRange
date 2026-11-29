@@ -235,7 +235,7 @@ export function createHud({ action, camera, isRace, mapId, mapName, trees, scene
     if (st.seized) {
       if (w.lit.seized) text(g, 'ENGINE SEIZED', W / 2, 6, P.textWarn, { align: 'center' });
       text(g, SEIZE_TEXT[w.cause] || SEIZE_TEXT.damage, 8, 17, P.textWarn);
-      text(g, 'Bksp: repair', W - 9, 17, P.text2, { align: 'right' });
+      text(g, 'Bksp: respawn', W - 9, 17, P.text2, { align: 'right' });
     } else {
       text(g, 'Temp', 8, 6, P.text2);
       for (let x = xs; x <= xe; x++) {

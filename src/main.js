@@ -22,7 +22,8 @@ import { PropPhysics, adoptDressing } from './physics_props.js'; // [physics pro
 import { CrawlCourse, CourseSet } from './crawl_course.js'; // [crawl] The Gauntlet's stages, splits and guidance, plus its side courses
 import { buildCrawlView } from './crawl_view.js'; // [crawl]
 import { COURSES } from './terrain.js'; // [crawl] the Gauntlet's side courses
-import { buildSpawnPoints, loadLastSpawn, saveLastSpawn, liftFor } from './spawns.js'; // [spawns] named spawn points
+import { buildSpawnPoints, loadLastSpawn, saveLastSpawn, liftFor, defaultSpawn } from './spawns.js'; // [spawns] named spawn points
+import { RespawnPlan, trailStart } from './respawn.js'; // [respawn] Backspace: back to the start of the crawl you started, else to your last spawn
 import { CamClear } from './cam_clear.js';
 import { materialAt } from './terrain.js'; // [tyre fx]
 import { surfaceAt } from './terrain.js'; // [jungle] trucks are placed on the top surface (a bridge deck, not the creek under it)
@@ -144,6 +145,7 @@ const game = { time: 0, dist: 0, done: false, trails: TRAILS.map(() => ({ done: 
 const trailEnds = TRAILS.map((t) => [pathPoint(t, 3), pathPoint(t, t.length - 3)]);
 const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function updateTrails(p) {
+  plan.update(p); // [respawn] a run becomes "the crawl you started" a few metres into its corridor
   TRAILS.forEach((t, i) => {
     trailEnds[i].forEach((e, end) => {
       const near = Math.hypot(e.x - p.x, e.z - p.z) < t.width / 2 + 2.5 && Math.abs(heightAt(e.x, e.z) - p.y) < 4;
@@ -162,10 +164,12 @@ function updateTrails(p) {
         if (a.assisted) toast(`${t.name} complete in ${fmtT(a.t)}, winch assisted (assisted best ${fmtT(st.bestAssisted)}${st.best != null ? ', unassisted ' + fmtT(st.best) : ''})`, 4); // [winch]
         else toast(`${t.name} complete in ${fmtT(a.t)}${first ? '' : ' (best ' + fmtT(st.best) + ')'}`, 4);
         game.active = null; game.finishGate = gate;
+        plan.finished({ trail: i }); // [respawn] finished: Backspace goes to the last spawn again
         // once per session: a fresh start resets the clock (game.done) but not the trails' done marks
         if (game.trails.every((x) => x.done) && !game.done && !game.conquered) { game.done = game.conquered = true; toast(`All ${['', 'one', 'two', 'three', 'four', 'five', 'six'][TRAILS.length] ?? TRAILS.length} trails conquered! Total ${fmtT(game.time)}`, 6); }
       } else if (!a || a.trail !== i) {
         game.active = { trail: i, from: end, t: 0 };
+        plan.runStarted(i, end); // [respawn]
         toast(`${t.name} · ${DIFF[t.diff].label}. Good luck!`, 2.5);
       }
     });
@@ -185,7 +189,7 @@ function updateCrawl(p, dt) {
   for (const e of courses.update(p, dt)) {
     const c = e.course, name = c.trail.name, N = c.stages.length, U = c.unit, top = c === crawl ? 'Summit' : 'Finish';
     if (e.type === 'cancel') { c.view.resetAll(); continue; }
-    if (e.type === 'start') { c.view.resetAll(); game.active = { trail: 0, from: 0, t: 0, course: c === crawl ? null : c.id }; toast(`${name}: the clock is running. ${U} 1 · ${e.stage.name}`, 3); }
+    if (e.type === 'start') { c.view.resetAll(); plan.courseStarted(c); game.active = { trail: 0, from: 0, t: 0, course: c === crawl ? null : c.id }; toast(`${name}: the clock is running. ${U} 1 · ${e.stage.name}`, 3); }
     else if (e.type === 'split') { c.view.setDone(e.stage.n); toast(`${U} ${e.stage.n} ${e.stage.name}: ${fmtT(e.split)}${e.best ? (e.prevBest != null ? ' · NEW BEST' : '') : ` (best ${fmtT(e.prevBest)})`}`, 2.5); }
     else if (e.type === 'stage') {
       // (course: a side course run, not The Gauntlet). Joining a course at a later gate while another
@@ -193,14 +197,15 @@ function updateCrawl(p, dt) {
       const id = c === crawl ? null : c.id;
       if (!game.active || game.active.course !== id) game.active = { trail: 0, from: 0, t: c.t, course: id };
       const st = e.stage, d = DIFF[st.diff].label;
-      setTimeout(() => toast(`${e.retry ? 'Retry: ' : ''}${U} ${st.n}/${N} · ${st.name} (${d}). ${st.blurb}`, 4), e.retry ? 0 : 1200);
+      later(() => toast(`${e.retry ? 'Retry: ' : ''}${U} ${st.n}/${N} · ${st.name} (${d}). ${st.blurb}`, 4), e.retry ? 0 : 1200);
     } else if (e.type === 'finish') {
       c.view.setDone(N - 1); c.view.setDone(N);
       const st = game.trails[0];
       if (e.clean && c === crawl && !e.assisted) { st.done = true; st.best = st.best === null ? e.time : Math.min(st.best, e.time); } // [winch] not an assisted run
       game.active = null;
-      if (e.assisted && e.clean) { setTimeout(() => toast(`${top}! ${name} in ${fmtT(e.time)}, winch assisted${e.bestA ? ' · NEW ASSISTED BEST' : ` (assisted best ${fmtT(e.prevBestA)})`}`, 6), 1500); continue; } // [winch]
-      setTimeout(() => toast(e.clean ? `${top}! ${name} in ${fmtT(e.time)}${e.best ? ' · NEW BEST for the ' + spec.name : ` (best ${fmtT(e.prevBest)})`}` : `${top} in ${fmtT(e.time)}. ${U}s were skipped, so it doesn't count as a best`, 6), 1500);
+      plan.finished({ course: c }); // [respawn]
+      if (e.assisted && e.clean) { later(() => toast(`${top}! ${name} in ${fmtT(e.time)}, winch assisted${e.bestA ? ' · NEW ASSISTED BEST' : ` (assisted best ${fmtT(e.prevBestA)})`}`, 6), 1500); continue; } // [winch]
+      later(() => toast(e.clean ? `${top}! ${name} in ${fmtT(e.time)}${e.best ? ' · NEW BEST for the ' + spec.name : ` (best ${fmtT(e.prevBest)})`}` : `${top} in ${fmtT(e.time)}. ${U}s were skipped, so it doesn't count as a best`, 6), 1500);
     }
   }
   if (game.active) game.active.t = courses.focus.t;
@@ -223,6 +228,7 @@ function spawn(i, opts) {
   if (car) { car.destroy(); view.dispose(); }
   terrain.mud.clear(); // [mud] a fresh truck at the trailhead: unrutted bogs
   mapView?.clear?.(); // [map views] and the map's own ground marks (the desert's sand tyre marks)
+  dropLater();
   spec = builtSpec(i);
   const y = heightAt(SPAWN.x, SPAWN.z) + spec.tire.radius - spec.axleY + 0.15;
   car = new Vehicle(RAPIER, world, spec, terrain, { x: SPAWN.x, y, z: SPAWN.z }, SPAWN.yaw);
@@ -235,11 +241,19 @@ function spawn(i, opts) {
   parkBrake = true;
   if (courses) { courses.reset(); for (const c of courses.all) c.view.resetAll(); } // [crawl] fresh at the trailhead: no run, no stage join for Y
   if (isRace) raceOnSpawn();
+  plan.spawned(defaultSpawn(SPAWNS)); // [respawn] Backspace returns to the map's spawn until a spawn point is picked
   hud.setSpec(spec);
 }
 
+// Delayed toasts that belong to a run (the Gauntlet's stage / finish toasts, the restart notice):
+// a respawn drops the ones still pending, so none shows up after the truck has been moved.
+const runTimers = new Set();
+function later(fn, ms) { const id = setTimeout(() => { runTimers.delete(id); fn(); }, ms); runTimers.add(id); }
+function dropLater() { for (const id of runTimers) clearTimeout(id); runTimers.clear(); }
+
 // Swap in a brand-new (fully repaired) truck at a pose, keeping the driver's settings.
 function respawnFresh(x, z, yaw, lift = 0.3) {
+  dropLater();
   const old = car.dt, tyre = car.tyre, rsteer = car.rearSteerOn; // [tyre pressure] the pressure carries over
   car.destroy(); view.dispose();
   const y = surfaceAt(x, z) + spec.tire.radius - spec.axleY + lift;
@@ -263,16 +277,25 @@ function trailUnderTruck() {
   return onTrail ? { trail: id, from: 0 } : null;
 }
 
-// Backspace: right the truck and repair it on the spot (trail run keeps going).
+// Backspace: a fresh, fully repaired truck at the start of the crawl you started (src/respawn.js has
+// the rule), else back where you last spawned. Upright, at rest, parking brake on, neutral; range,
+// 4WD, lockers, rear steer and tyre pressure as you had them (respawnFresh); the winch line stows
+// (a new truck); ruts, delayed run toasts and the truck's mud go.
 function recover() {
   if (!car) return;
-  if (isRace) { raceRecover(); return; }
-  const p = car.chassis.translation();
-  const { heading } = car.attitude();
-  const keep = game.active;
-  respawnFresh(p.x, p.z, heading, 1.0);
-  game.active = keep;
-  toast('Repaired and back on your wheels', 2);
+  const T = plan.target();
+  if (T.kind === 'spawn') { spawnAt(T.sp ?? lastSpawn, 'back'); return; }
+  terrain.mud.clear(); // [mud] a fresh attempt: unrutted bogs
+  mapView?.clear?.(); // [map views]
+  respawnFresh(T.x, T.z, T.yaw, liftFor(T, spec));
+  settleAfterTeleport();
+  if (T.course) { // [crawl] before the course's start gate: driving through it starts a new run
+    courses.reset(); for (const c of courses.all) c.view.resetAll();
+    game.active = null;
+    game.guide = courses.guide(); game.crawl = courses.snapshot();
+  } else game.active = { trail: T.trail, from: T.from, t: 0 }; // inside the trail's gate: the run clock starts again
+  hud.closeMap();
+  toast(`Back to the start of ${T.name}, repaired`, 2.5);
 }
 
 // Y: restart the trail you're on from its start.
@@ -293,10 +316,10 @@ function restartTrail() {
   {
     // on a trail: back to the start you entered from, repaired, timer restarted
     const t = TRAILS[on.trail];
-    const p = pathPoint(t, on.from === 0 ? 7 : t.length - 7);
-    const yaw = on.from === 0 ? Math.atan2(-p.tx, -p.tz) : Math.atan2(p.tx, p.tz);
-    respawnFresh(p.x, p.z, yaw);
+    const p = trailStart(t, on.from); // [respawn] the same start pose Backspace uses
+    respawnFresh(p.x, p.z, p.yaw);
     game.active = { trail: on.trail, from: on.from, t: 0 };
+    plan.runStarted(on.trail, on.from); // [respawn]
     toast(`Back to the start of ${t.name}, fully repaired`, 2.5);
   }
 }
@@ -316,14 +339,6 @@ function raceOnSpawn() {
 }
 function raceStart() { race.startCountdown(3); bigMsg('3', 1, 'count'); goLights = 0; }
 
-// Backspace: repaired, back just past the last checkpoint you passed; the clock keeps running
-function raceRecover() {
-  const r = race.poseForReset();
-  respawnFresh(r.x, r.z, r.yaw, 0.6);
-  raceGearing();
-  race.teleported();
-  toast(race.lastCp ? `Back at checkpoint ${race.lastCp}, repaired` : 'Back at the start line, repaired', 2);
-}
 // Y: back to the grid for a fresh countdown
 function raceRestart() {
   respawnFresh(SPAWN.x, SPAWN.z, SPAWN.yaw, 0.15);
@@ -356,20 +371,22 @@ function raceUpdate(dt) {
 // pause menu offers the list and "Restart at <last spawn>". Loose physics props count as obstacles.
 const SPAWNS = buildSpawnPoints({ rocks, trees, extra: looseProps.items });
 let lastSpawn = loadLastSpawn(SPAWNS);   // validated: an unknown saved id falls back to the default
+const plan = new RespawnPlan(isCrawl || isRace ? [] : TRAILS); // [respawn] where Backspace goes (src/respawn.js)
 let camSnap = false;                     // next camera update jumps behind the truck (no swoop)
 
 // Teleport: a fresh, repaired truck at rest on the point (parking brake on, neutral, driver settings
 // kept by respawnFresh); any trail / stage / race run is cancelled so only driving through a gate
 // starts one, and nothing is credited for the jump.
-function spawnAt(sp, tow = false) { // [jungle] tow: the same placement, not remembered as the last spawn point
+// how: '' a spawn point picked (J, the pause menu): remembered as the last spawn; 'back' Backspace
+// returning to the last spawn (not saved again); 'tow' [jungle] recovered out of the sea: the same
+// placement, neither remembered nor a new spawn for Backspace (the crawl you started is kept)
+function spawnAt(sp, how = '') {
   if (!car || !sp) return;
   terrain.mud.clear(); // [mud] a teleport is a fresh attempt: unrutted bogs
   mapView?.clear?.(); // [map views]
   respawnFresh(sp.x, sp.z, sp.yaw, liftFor(sp, spec));
-  parkBrake = true;
-  keys.clear(); input.throttle = 0; input.brake = 0; input.steer = 0;
-  camState.yaw = 0; camState.spot = null; camTargetInit = false; camSnap = true;
-  game.active = null; game.finishGate = -1;
+  settleAfterTeleport();
+  game.active = null;
   if (courses) {
     for (const c of courses.all) c.view.resetAll();
     courses.spawnAt(sp); // runs cancelled; a stage / section gate spawn: Y and the HUD keep to that gate until a gate is crossed
@@ -385,10 +402,18 @@ function spawnAt(sp, tow = false) { // [jungle] tow: the same placement, not rem
     }
     shownCp = null;
   }
-  if (!tow) { lastSpawn = sp; saveLastSpawn(sp); }
+  if (!how) { lastSpawn = sp; saveLastSpawn(sp); }
+  if (how !== 'tow') plan.spawned(sp); // [respawn]
   hud.closeMap();
   updateSpawnButtons();
-  toast(tow ? sp.note : `${sp.name}: repaired, parking brake on.${sp.note ? ' ' + sp.note : ''}`, 3.5);
+  toast(how === 'tow' ? sp.note : how === 'back' ? `Back to ${sp.name}, repaired` : `${sp.name}: repaired, parking brake on.${sp.note ? ' ' + sp.note : ''}`, how === 'back' ? 2.5 : 3.5);
+}
+// after a teleport: parking brake on, no pedal held over, the camera snapped behind the truck
+function settleAfterTeleport() {
+  parkBrake = true;
+  keys.clear(); input.throttle = 0; input.brake = 0; input.steer = 0;
+  camState.yaw = 0; camState.spot = null; camTargetInit = false; camSnap = true;
+  game.finishGate = -1;
 }
 
 // pause menu: "Spawn points" (opens the list on the map) and "Restart at <last spawn>"
@@ -506,7 +531,7 @@ const CONTROLS = [
   ['W / S', 'throttle / brake'], ['A / D', 'steer (or Left / Right arrows)'], ['Space', 'clutch (hold)'], ['Shift', 'crawl throttle (35%)'],
   ['Up / Down', 'shift up / down (arrow keys, or PgUp / PgDn)'], ['Mouse wheel', 'shift up / down'], ['R', 'high / low range'], ['Q / E', 'front / rear locker'], ['F', '2WD / 4WD'],
   ['G', 'rear steer (Goat)'], ['[ / ]', 'tyres: air down / up (tap: next stop, hold: any psi)'], ['T', 'tyres: crawl / road pressure'], ['P', 'parking brake on / off'], ['B', 'handbrake (hold)'], ['I', 'start engine'],
-  ['C', 'auto-clutch on/off'], ['Backspace', isRace ? 'repair, back to last checkpoint' : 'repair + right the truck, on the spot'], ['Y', isRace ? 'restart the race' : isCrawl ? 'restart the stage you are in' : 'restart current trail'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
+  ['C', 'auto-clutch on/off'], ['Backspace', isRace ? 'respawn repaired at your last spawn' : 'respawn repaired: start of the crawl you began, else your last spawn'], ['Y', isRace ? 'restart the race' : isCrawl ? 'restart the stage you are in' : 'restart current trail'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
   ...WINCH_CONTROLS, // [winch] K anchor / hook, U / O in / out, L unhook
   ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT/LT pedals, RB/LB shift, X clutch, A park brake, R3 map'], ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc', 'pause / resume'],
 ];
@@ -794,9 +819,10 @@ function startDrive({ fresh = false } = {}) {
   const sameRig = car && buildKey(car.spec) === buildKey(builtSpec(selected));
   // only a first start, a different rig / build, or the explicit restart button respawns (and repairs)
   if (!started || !sameRig || fresh) {
-    if (started && fresh && sameRig) setTimeout(() => toast(isRace ? 'Repaired and back on the grid' : 'Repaired and back at the trailhead', 2.5), 3600);
+    const notice = started && fresh && sameRig;
     started = true;
     spawn(selected, opts);
+    if (notice) later(() => toast(isRace ? 'Repaired and back on the grid' : 'Repaired and back at the trailhead', 2.5), 3600);
     game.time = 0; game.dist = 0; game.done = false; game.active = null;
     if (isRace) raceStart();
   } else {
@@ -842,7 +868,7 @@ function frame(now) {
     updateCamera(dt);
     // [map views] jungle: level of detail, water, and deep-sea recovery to the nearest road; desert: sand tyre marks
     const towed = mapView?.update?.(camera, clock, car, dt);
-    if (towed && playing && !paused) spawnAt(towed, true); // (runs cancelled, camera snapped, parking brake on, neutral)
+    if (towed && playing && !paused) spawnAt(towed, 'tow'); // (runs cancelled, camera snapped, parking brake on, neutral)
     // [crash] a brief, gentle camera shake proportional to the crash energy (smooth, not jitter)
     const shk = car.crash.shake;
     if (shk > 0.01) camera.position.add(_v.set(Math.sin(clock * 37), Math.sin(clock * 29 + 1) * 0.6, Math.sin(clock * 41 + 2)).multiplyScalar(shk * 0.06));
@@ -855,7 +881,7 @@ function frame(now) {
       if (isRace) raceUpdate(dt); else if (crawl) updateCrawl(p, dt); else updateTrails(p); // [crawl]
       // stopped, holding the brake, in a forward gear: hint how to reverse
       if (input.brake > 0.9 && Math.abs(car.speed()) < 0.3 && car.dt.gear > 0) { revHint += dt; if (revHint > 1.2) { toast('To reverse: Arrow Down (or wheel down) through N to R, then W', 2.5); revHint = -6; } } else if (revHint > 0) revHint = 0;
-      if (car.upsideDown() && Math.abs(car.speed()) < 0.5) { if (!toastTimer || toastTimer < 0.1) toast('On your lid! Press Backspace to recover', 1.5); }
+      if (car.upsideDown() && Math.abs(car.speed()) < 0.5) { if (!toastTimer || toastTimer < 0.1) toast('On your lid! Press Backspace to respawn', 1.5); }
       // pulling away against the parking brake: remind
       if (parkBrake && input.throttle > 0.3 && car.dt.gear !== 0 && toastTimer <= 0) toast('Parking brake is on: press P to release', 2); // repeats while you drive against it
       updateTyres(dt); // [tyre pressure] arrival toast, saving, soft-tyre warning, stuck hint

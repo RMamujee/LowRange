@@ -29,7 +29,7 @@ export class RaceLaps {
     this.lap = 0;             // current lap number (0 = not over the line yet)
     this.lapTime = 0; this.total = 0; this.last = null;
     this.next = 0;            // index of the checkpoint that must be crossed next
-    this.lastCp = 0;          // most recently passed checkpoint (for Backspace resets)
+    this.lastCp = 0;          // most recently passed checkpoint (poseForReset)
     this.started = false;     // crossed the start line at least once
     this.prev = null;         // signed distance past each checkpoint plane, last update
     this.sIdx = 0;            // nearest track point (search hint)
@@ -45,7 +45,8 @@ export class RaceLaps {
   // call after the truck is teleported, so the jump doesn't register as a crossing
   teleported() { this.prev = null; this.wrongT = 0; this.wrong = false; this.sIdx = -1; }
 
-  // where Backspace puts you: just past the last checkpoint you passed, facing on
+  // just past the last checkpoint you passed, facing on (the race autopilot test's stuck resets;
+  // in the game Backspace now returns to the last spawn, src/respawn.js)
   poseForReset() {
     const cp = this.cps[this.lastCp];
     const s = this.started || this.lastCp > 0 ? cp.s + 4 : cp.s - 13;
