@@ -381,12 +381,12 @@ export function createSession(ctx) {
 
   // ---------------- run results: watched, not hooked into the game's run code
   function watchRuns() {
-    const g = ctx.game, W = S.watch || (S.watch = { gate: g.finishGate ?? -1, active: null, done: new Map(), lap: 0, raceA: false });
-    if (g.active) W.active = { t: g.active.t, assisted: !!g.active.assisted };
-    const gate = g.finishGate ?? -1;
-    if (gate !== W.gate) {
-      if (gate >= 0 && W.active && TRAILS[gate >> 1] && !ctx.courses) announce(TRAILS[gate >> 1].name, W.active.t, W.active.assisted);
-      W.gate = gate;
+    // gate trails: main.js records each finish as game.finished { trail, t, assisted, n }
+    const g = ctx.game, W = S.watch || (S.watch = { fin: g.finished?.n ?? 0, done: new Map(), lap: 0, raceA: false });
+    const f = g.finished;
+    if (f && f.n !== W.fin) {
+      W.fin = f.n;
+      if (TRAILS[f.trail]) announce(TRAILS[f.trail].name, f.t, f.assisted);
     }
     if (ctx.courses) for (const c of ctx.courses.all) {
       const was = W.done.get(c) ?? c.done;

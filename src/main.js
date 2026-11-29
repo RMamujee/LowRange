@@ -170,6 +170,7 @@ function updateTrails(p) {
     if (a.assisted) toast(`${t.name} complete in ${fmtT(a.t)}, winch assisted (assisted best ${fmtT(st.bestAssisted)}${st.best != null ? ', unassisted ' + fmtT(st.best) : ''})`, 4); // [winch]
     else toast(`${t.name} complete in ${fmtT(a.t)}${first ? '' : ' (best ' + fmtT(st.best) + ')'}`, 4);
     game.active = null;
+    game.finished = { trail: i, t: a.t, assisted: !!a.assisted, n: (game.finished?.n ?? 0) + 1 }; // [net] the last finish, for the multiplayer room's announcement
     plan.finished({ trail: i }); // [respawn] finished: Backspace goes to the last spawn again
     // once per session: a fresh start resets the clock (game.done) but not the trails' done marks
     if (game.trails.every((x) => x.done) && !game.done && !game.conquered) { game.done = game.conquered = true; toast(`All ${['', 'one', 'two', 'three', 'four', 'five', 'six'][TRAILS.length] ?? TRAILS.length} trails conquered! Total ${fmtT(game.time)}`, 6); }

@@ -124,13 +124,13 @@ if (saw) {
   // a trail finish on A (the passive watch: game.active then game.finishGate) reaches B
   if (!REAL) {
     await A.evaluate(async () => {
-      // the real finish: the truck at trail 1's far gate with a run going from its near end
-      const T = await import('/src/terrain.js'), t = T.TRAILS[1], p = T.pathPoint(t, t.length - 3), c = window.__game.car;
+      // the real finish: a run on trail 1 under way for a while (the game ticks its clock), then the truck reaches
+      // that trail's finish gate (src/trail_lookup.js runEnds: trails are one-way, the run ends at the far gate)
+      const T = await import('/src/terrain.js'), { runEnds } = await import('/src/trail_lookup.js'), t = T.TRAILS[1], f = runEnds(t).finish, c = window.__game.car;
       const g = window.__net.session.debug().ctx.game;
-      // (a run under way for a while: the game ticks its clock, the watch sees it, then the truck reaches the gate)
-      g.finishGate = -1; g.active = { trail: 1, from: 0, t: 83 };
+      g.active = { trail: 1, from: 0, t: 83 };
       await new Promise((r) => setTimeout(r, 400));
-      c.reset({ x: p.x, y: T.heightAt(p.x, p.z) + 1.5, z: p.z }, Math.atan2(-p.tx, -p.tz));
+      c.reset({ x: f.x, y: T.heightAt(f.x, f.z) + 1.5, z: f.z }, Math.atan2(-f.tx, -f.tz));
       await new Promise((r) => setTimeout(r, 600));
     });
     await sleep(1500 + LAG * 2);
@@ -149,9 +149,17 @@ if (saw) {
   // B keeps its parking brake on: the line has to drag it, so both ends' rows must carry the load
   await B.evaluate(() => { window.__game.car.dt.gear = 0; });
   
+  // K offers the anchors in reach, best placed first (a recovery post may come before the truck); tapping K
+  // steps through them, as a player would, to B's truck
   await A.keyboard.press('KeyK'); await sleep(400);
+  const offered = await A.evaluate(() => window.__game.winch.ctl.cands.map((c) => c.a.kind + ' ' + c.d.toFixed(1) + ' m'));
+  console.log('  K offers:', JSON.stringify(offered));
+  for (let i = 0; i < 9; i++) {
+    if (await A.evaluate(() => window.__game.winch.ctl.candidate()?.a.kind === 'truck')) break;
+    await A.keyboard.press('KeyK'); await sleep(300);
+  }
   const cand = await A.evaluate(() => { const c = window.__game.winch.ctl.candidate(); return c ? { kind: c.a.kind, label: c.a.label, d: c.d } : null; });
-  check(cand?.kind === 'truck', `K offers B's truck as an anchor: ${JSON.stringify(cand)}`);
+  check(cand?.kind === 'truck', `K (tapped through the list) reaches B's truck as an anchor: ${JSON.stringify(cand)}`);
   await A.keyboard.down('KeyK'); await sleep(700); await A.keyboard.up('KeyK');
   await sleep(800 + LAG * 2);
   const prompt = await B.evaluate(() => document.getElementById('lrNetPrompt')?.textContent);

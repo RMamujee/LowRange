@@ -132,7 +132,9 @@ export class AnchorFinder {
     const res = [];
     let tried = 0;
     for (const c of out) {
-      if (res.length >= ANCHOR.MAX || tried++ >= ANCHOR.TRY) break; // each check casts up to ~100 rays
+      // each check casts up to ~100 rays: the best placed TRY only, MAX offered; [net] another player's truck
+      // in reach is always checked and offered (in its place by score), however many posts and rocks are nearer
+      if ((res.length >= ANCHOR.MAX || tried++ >= ANCHOR.TRY) && !c.a.request) { if (!live) break; continue; }
       const r = this.check(c.a, F, ws);
       if (r.A) res.push({ a: c.a, A: r.A, geo: r.geo, d: r.d, ang: c.ang });
     }

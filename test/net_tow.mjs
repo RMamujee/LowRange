@@ -185,5 +185,22 @@ for (const [delay, jitter, loss] of (ONLY ? [[+ONLY, 40, 0.05]] : [[0, 0, 0], [1
   tow.setTarget({ x: 1e9, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 1, 0, 1000, true);
   check(tow.broken(), 'S4: an other end far past the line length reads as broken (the session lets go)');
 }
+{ // S5: another player's truck is always among the anchors K offers, however many posts are better placed
+  const { AnchorFinder } = await import('../src/winch/anchors.js');
+  const A = machine('lc70', SA, DA);
+  for (let i = 0; i < 300; i++) A.car.step({ throttle: 0, brake: 1, steer: 0, handbrake: true }, H);
+  const w = new Winch(A.car, A.probe), F0 = w.fairlead(), h = A.car.attitude().heading, fx = -Math.sin(h), fz = -Math.cos(h);
+  // 30 posts fanned out ahead at the ideal distance (they outscore everything), the truck 7 m dead ahead
+  const posts = Array.from({ length: 30 }, (_, k) => { const a = (k / 29 - 0.5) * 1.2, d = 15 + (k % 3); const x = F0.x + (fx * Math.cos(a) - fz * Math.sin(a)) * d, z = F0.z + (fz * Math.cos(a) + fx * Math.sin(a)) * d; return { kind: 'post', x, z, ground: heightAt(x, z), r: 0.08, h: 0.75, i: k }; });
+  const tx = F0.x + fx * 7, tz = F0.z + fz * 7, anc = movingAnchor();
+  const rec = { kind: 'truck', label: 'Other truck', x: tx, z: tz, ground: heightAt(tx, tz), r: 1.6, h: 0.5, request: () => {}, attach: () => { setAnchor(anc, { x: tx, y: heightAt(tx, tz) + 0.6, z: tz }, { x: 0, y: 0, z: 0 }); return anc; } };
+  const finder = new AnchorFinder(posts, { R: RAPIER, world: A.world, probe: A.probe, terrain: A.terrain });
+  const without = finder.candidates(A.car, w.ws, F0);
+  finder.dynamic = () => [rec];
+  const withT = finder.candidates(A.car, w.ws, F0);
+  check(without.length >= 8 && withT.some((c) => c.a === rec), `S5: with ${without.length} posts offered, the other player's truck is still offered (${withT.length} candidates, truck at #${withT.findIndex((c) => c.a === rec) + 1})`);
+  finder.dynamic = null;
+  check(JSON.stringify(finder.candidates(A.car, w.ws, F0).map((c) => c.a.i)) === JSON.stringify(without.map((c) => c.a.i)), 'S5: outside a room the anchor list is unchanged');
+}
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);
