@@ -10,6 +10,8 @@
 //           across the crux's middle) and the tallest rock on the easiest way between cruxes.
 //           AUDIT_ASSERT=1 fails unless every rock crux's easiest way is at its rating (not under the
 //           rating's lowest face less 0.06 m, not over its top face plus its `over`) with 2+ ways.
+//           The set-piece double blacks (src/maps/setpieces.js) are skipped here: no ways or lanes by
+//           design; `node test/setpieces.mjs lc70 "" audit` checks them (no bypass, no lane, no repeat).
 //   drive   (default) the autopilot plans a line through the whole corridor (the cheapest path
 //           over the same geometry for the rig's ability: rocks under the tyre tracks, rocks under
 //           the belly, side slope, lateral moves), then drives it in 4-Low (high range if the rig has
@@ -74,6 +76,9 @@ if (audit) {
   const assert = !!process.env.AUDIT_ASSERT;
   let bad = 0;
   for (const t of wide) {
+    // (the set-piece double blacks have no rating table, ways or lanes by design: their audit is
+    // test/setpieces.mjs audit: no bypass, no lane, no repeated template; passability by driving)
+    if (t.pieces) { console.log(`${t.name} (${t.diff}): set-piece trail, ${t.pieces.length} pieces: see test/setpieces.mjs`); continue; }
     const G = corridorGrid(t), RT = RATING[t.diff], { nL, half } = G;
     const ws = []; for (let s = 25; s < t.length - 25; s += 1) { const w = t.halfWidthAt(s); ws.push(w.left + w.right); }
     const pid = ROADS.length + TRAILS.indexOf(t);

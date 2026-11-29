@@ -1,7 +1,7 @@
 // Sunfall Basin: an open desert free-roam map. A wide basin ringed by a red rimrock escarpment:
 // a dune sea (the Saffron Sea) fills the north-east, a white dry lake (Bonewhite Flat) the west,
 // two mesas with a canyon between them the south-east, a slickrock dome (the Whaleback) the
-// south-west. Fast dirt tracks link them all; four rated rock crawls and a marked dune route
+// south-west. Fast dirt tracks link them all; six rated rock crawls and a marked dune route
 // are timed through gates like the Trail Park's trails.
 //
 // The grid is 2 m (1200 m square, 600 cells): dunes, mesas and tracks are broad shapes, and the
@@ -14,6 +14,7 @@
 import { MAT, MAT_INFO, fbm, ridged, clamp, smooth, lerp, rng, catmull, arcLength, pathPoint, makeGrid, rockKit, lumps, potholes } from './common.js';
 import { RAMP, BACKDROP, SKY_BANDS } from '../gfx/palette.js';
 import { setupWide, shapeAt, wideRocks, wideRelief, wideStep } from './widecrawl.js';
+import { SP } from './setpieces.js';
 
 export const ID = 'desert';
 export const NAME = 'Sunfall Basin';
@@ -222,6 +223,27 @@ function dome(x, z) {
   const swell = (1.6 * fbm(x * 0.03 + 2, z * 0.03 - 1, 2) + 0.5 * fbm(x * 0.09, z * 0.09, 2)) * smooth(1.1, 0.5, q2);
   return body + swell;
 }
+// ---- Goblin Reef: hogback sandstone ridges in the north-west (2026-11-28), the Goblin Reef crawl's
+// ground: three sinuous ridges, each a gentle dip slope up to a crest and a steep scarp down the
+// other side, their crests rising and falling along the strike
+export const REEF = { x: -258, z: -330, rx: 118, rz: 78, rot: 0.12, spacing: 34, H: 8.5 };
+function reef(x, z) {
+  const c = Math.cos(REEF.rot), s = Math.sin(REEF.rot), dx = x - REEF.x, dz = z - REEF.z;
+  const u = dx * c + dz * s, v = -dx * s + dz * c, q = Math.hypot(u / REEF.rx, v / REEF.rz);
+  if (q >= 1) return 0;
+  const vv = v + 6 * Math.sin(u * 0.045 + 1.3) + 4 * fbm(u * 0.02 + 3, 7, 2), k = Math.floor(vv / REEF.spacing), f = vv - k * REEF.spacing;
+  // (dip slope over 22 m, crest 2 m, scarp over 9 m, a flat between)
+  const up = 22, top = 2, sc = 9, Hk = REEF.H * (0.7 + 0.45 * fbm(u * 0.03 + k * 5.1, k * 2.3, 2));
+  const prof = f < up ? (f / up) ** 1.2 : f < up + top ? 1 : f < up + top + sc ? 1 - ((f - up - top) / sc) ** 0.8 : 0;
+  return Hk * prof * smooth(1, 0.72, q);
+}
+// ---- Tortoise Domes: a knot of granite domes south of the trailhead, inside the Basin Loop (2026-11-28)
+export const TORS = [{ x: 42, z: 332, r: 46, h: 12 }, { x: 88, z: 362, r: 32, h: 8 }, { x: 28, z: 398, r: 28, h: 7 }];
+function tors(x, z) {
+  let h = 0;
+  for (const T of TORS) { const q = Math.hypot(x - T.x, z - T.z) / T.r; if (q < 1) h = Math.max(h, T.h * (1 - q * q) ** 1.3); }
+  return h + (h > 0.5 ? 0.6 * fbm(x * 0.06 + 4, z * 0.06, 2) : 0);
+}
 const domeQ = (x, z) => { const c = Math.cos(DOME.rot), s = Math.sin(DOME.rot), dx = x - DOME.x, dz = z - DOME.z; const u = (dx * c + dz * s) / DOME.ra, v = (-dx * s + dz * c) / DOME.rb; return Math.hypot(u, v); };
 
 // ---- dry washes: shallow sandy channels from the rim to the dry lake ----
@@ -262,6 +284,10 @@ function baseHeight(x, z) {
   // slickrock dome
   const dm = dome(x, z);
   if (dm > 0) { h += dm; BH.rock = Math.max(BH.rock, smooth(1.05, 0.92, domeQ(x, z))); }
+  // sandstone reef and granite domes: bare rock where they stand
+  const rf = reef(x, z), tr = tors(x, z);
+  if (rf > 0) { h += rf; BH.rock = Math.max(BH.rock, smooth(0.6, 2.0, rf)); }
+  if (tr > 0) { h += tr; BH.rock = Math.max(BH.rock, smooth(0.8, 2.5, tr)); }
   // canyons
   {
     const n = canyonField(x, z), C = CANYONS[n.id];
@@ -334,17 +360,65 @@ const TRAIL_DEFS = [
       X('Outwash', 'garden', 18, { s: 320 }), X('Fan Ledges', 'ledges', 16, { s: 350 }), X('Choke', 'garden', 18, { s: 380 }),
       X('Third Gate', 'notches', 12, { s: 408 }), X('Lower Steps', 'ledges', 16, { s: 434 }), X('Spillway', 'camber+ledges', 16, { s: 462, side: 1 }), X('Last Garden', 'garden', 14, { s: 488 }),
     ] } },
-  // Redwall Stairway (double black): every step band split into pieces with different faces across
-  // the ravine floor (0.44-0.54 m, locked at both ends by big rocks), boulders on the treads between;
-  // then on across the top of Redwall Mesa: slickrock ledges, boulder gardens, notches.
-  { name: 'Redwall Stairway', diff: 'dblack', width: 5.4, maxGrade: 0.34, steps: { seed: 77, from: 20, until: 176, every: 9.5, rise: [0.46, 0.54], depth: 3.4 },
+  // Redwall Stairway (double black, set pieces since 2026-11-28: src/maps/setpieces.js): up the
+  // Redwall ravine (31 m in 160 m) through a talus fan, a chockstone, a slickrock chute and a pour-off,
+  // out over the caprock and on across the top of Redwall Mesa.
+  { name: 'Redwall Stairway', diff: 'dblack', width: 5.4, maxGrade: 0.34,
     pts: [[114, 428], [140, 431], [170, 425], [198, 414], [225, 400], [250, 392], [272, 388], [292, 380], [325, 372], [365, 385], [398, 415], [405, 455], [380, 490], [340, 500], [305, 485], [295, 455]],
     cross: { k: 0.2, up: 0.08, down: 0.08, from: 2.4 },
-    crawl: { base: [6, 6], ends: 10, cruxes: [
-      X('The Stairway', 'steps+garden', 166, { s: 98, garden: { pitch: 4.5 } }),
-      X('Rim Ledges', 'ledges', 16, { s: 205 }), X('Mesa Garden', 'garden', 18, { s: 235 }), X('Cap Rock', 'slab', 18, { s: 265, slab: { h: 1.0, up: 0.34, down: 0.38 } }),
-      X('Joint Cracks', 'notches', 14, { s: 293 }), X('Slickrock Lean', 'camber+ledges', 18, { s: 322 }), X('Boulder Top', 'garden', 18, { s: 352 }),
-      X('Pothole Bench', 'holes', 16, { s: 380, holes: POTHOLES }), X('Top Ledges', 'ledges', 16, { s: 408 }), X('Last Garden', 'garden', 18, { s: 438 }), X('Eagle Steps', 'ledges', 16, { s: 470 }),
+    crawl: { base: [6, 6], ends: 10, start: 22, pieces: [
+      SP('Talus Fan', 'field', 20, { style: 'angular', big: 0.18, slab: 0.25 }),
+      SP('Chockstone', 'choke', 22, { w: [4.6, 4.6], rise: -0.8, ramp: [0.28, 0.42, 0.54], gap: 13 }),
+      SP('Slickrock Chute', 'slab', 26, { rise: 2.6, gap: 13 }),
+      SP('Cross-Bedding', 'holes', 20, { radius: [2.0, 2.5], depth: [0.4, 0.55], pitch: 3.8, spacing: 3.3, gap: 13 }),
+      SP('The Pour-off', 'stairs', 18, { treads: 4, gap: 13 }),
+      SP('Redwall Narrows', 'squeeze', 18, { w: [5.2, 5.2], gap: 13 }),
+      SP('Caprock Crest', 'crest', 22, { height: 2.4, gap: 13 }),
+      SP('Joint Fins', 'fins', 26, { gap: 13 }),
+      SP('Pothole Bench', 'potholes', 24, { n: 10, radius: [2.0, 2.6], gap: 13 }),
+      SP('Mesa Lean', 'shelf', 24, { gap: 13 }),
+      SP('Eagle Dome', 'dome', 26, { lat: -1.5, gap: 13 }),
+      SP('Cap Twist', 'twist', 22, { gap: 13 }),
+    ] } },
+  // Goblin Reef (double black, 2026-11-28): from North Track south over the sandstone reef past the
+  // hoodoos of Goblin Row to the Basin Loop: fins and ribs, a keyhole slot under a stone arch, slip
+  // slabs, tank holes, a wedge, a turtle-back dome, a drop, a corkscrew, a joint crack, broken steps.
+  { name: 'Goblin Reef', diff: 'dblack', width: 5.4, maxGrade: 0.32,
+    snap: ['North Track', 'Basin Loop'],
+    pts: [[-352, -400], [-326, -388], [-296, -392], [-262, -398], [-226, -392], [-192, -382], [-188, -360], [-210, -350], [-238, -348], [-252, -328], [-240, -306], [-212, -300], [-205, -276], [-228, -262], [-252, -252], [-232, -232], [-214, -217]],
+    cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
+    crawl: { base: [6, 6], ends: 10, start: 22, pieces: [
+      SP('Reef Rubble', 'field', 20, { style: 'angular', big: 0.1, slab: 0.35 }),
+      SP('Keyhole Slot', 'tube', 24, { depth: 1.4, gap: 12 }),
+      SP('The Ribs', 'fins', 26, { gap: 12 }),
+      SP('Hoodoo Gate', 'squeeze', 18, { w: [5.2, 5.2], side: -1, gap: 12 }),
+      SP('Slip Slab', 'shelf', 24, { gap: 12 }),
+      SP('Goblin Wedge', 'wedge', 22, { w: [4.8, 4.8], groove: 0.35, wall: 4.4, gap: 12 }),
+      SP('Turtle Rock', 'dome', 24, { lat: 1.4, gap: 12 }),
+      SP('Tank Holes', 'potholes', 22, { gap: 12 }),
+      SP('Reef Drop', 'drop', 18, { gap: 12 }),
+      SP('Corkscrew', 'twist', 22, { gap: 12 }),
+      SP('Joint Crack', 'crack', 20, { gap: 12 }),
+      SP('Goblin Steps', 'stairs', 18, { treads: 4, gap: 12 }),
+    ] } },
+  // Tortoise Domes (double black, 2026-11-28): from the Basin Loop's east side over the knot of granite
+  // domes inside the loop to its north side: tors, a granite slab, a chockstone gully, a split rock,
+  // marbles, a dike spine, exfoliation sheets, a blind knob, a drop.
+  { name: 'Tortoise Domes', diff: 'dblack', width: 5.4, maxGrade: 0.32, snap: ['Basin Loop', 'Basin Loop'],
+    pts: [[137, 318], [112, 302], [82, 290], [50, 293], [33, 318], [58, 338], [94, 348], [106, 374], [82, 394], [48, 388], [20, 368], [0, 388], [12, 422], [28, 448]],
+    cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
+    crawl: { base: [6, 6], ends: 10, start: 22, pieces: [
+      SP('Grus Fan', 'field', 20, { style: 'round', small: 0.4, big: 0.12, slab: 0.1, density: 1.1 }),
+      SP('Tor Gate', 'tors', 26, { gap: 12 }),
+      SP('Big Grey', 'slab', 28, { rise: 3.2, grade: 0.36, missing: 0.15, gap: 12 }),
+      SP('Chockstone Gully', 'choke', 22, { w: [4.6, 4.6], gap: 12 }),
+      SP('Split Rock', 'crack', 20, { gap: 12 }),
+      SP('Marbles', 'holes', 20, { radius: [2.0, 2.4], depth: [0.45, 0.6], pitch: 3.6, spacing: 3.2, gap: 12 }),
+      SP('Granite Spine', 'spine', 24, { gap: 12 }),
+      SP('Exfoliation Sheets', 'stairs', 20, { treads: 4, gap: 12 }),
+      SP('Blind Knob', 'crest', 22, { gap: 12 }),
+      SP('Boulder Drop', 'drop', 18, { gap: 12 }),
+      SP('Dome Lean', 'shelf', 22, { gap: 12 }),
     ] } },
 ];
 
@@ -478,7 +552,15 @@ TRAILHEAD.y = basin(TRAILHEAD.x, TRAILHEAD.z) + 0.2;
 export const ROADS = [];
 for (const d of ROAD_DEFS) ROADS.push(buildPath(d, 'road', ROADS));
 export const TRAILS = [];
-for (const d of TRAIL_DEFS) TRAILS.push(buildPath(d, 'trail', ROADS));
+for (const d of TRAIL_DEFS) {
+  // (snap: [start road, end road]: the trail's first / last point moved onto the nearest point of that road)
+  if (d.snap) d.snap.forEach((name, end) => {
+    const r = ROADS.find((q) => q.name === name), i = end ? d.pts.length - 1 : 0;
+    let b = null; for (const q of r.pts) { const dd = Math.hypot(q.x - d.pts[i][0], q.z - d.pts[i][1]); if (!b || dd < b.d) b = { d: dd, q }; }
+    d.pts[i] = [b.q.x, b.q.z];
+  });
+  TRAILS.push(buildPath(d, 'trail', ROADS));
+}
 // wide crawls: corridor widths, lines, cruxes (src/maps/widecrawl.js); the shoulder is where the corridor edge fades into the ground
 const WIDE_SHOULDER = 6;
 for (const t of TRAILS) if (t.crawl) {
@@ -489,6 +571,7 @@ for (const t of TRAILS) if (t.crawl) {
     const last = t.crawl.pinch.at(-1);
     if (last && q.s - last[1] < 10) last[1] = q.s; else t.crawl.pinch.push([q.s, q.s]);
   }
+  t.crawl.groundAt = baseHeight; // (set pieces read the natural ground: which way a shelf leans)
   setupWide(t, t.crawl); t.endShoulder = t.shoulder; t.shoulder = t.wideShoulder ?? WIDE_SHOULDER; } // (endShoulder: the narrow trail's, kept at the gate mouths so the road junctions bake as before)
 const PATHS = [...ROADS, ...TRAILS];
 const GRADED = PATHS.filter((p) => p.graded);

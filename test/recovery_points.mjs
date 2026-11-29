@@ -76,6 +76,6 @@ for (const cx of r.cruxes) {
 }
 check(!missing.length && !r.uncovered.length, `every crux has a recovery post within ${RP.REACH} m, ahead and in sight${missing.length ? ': ' + missing.slice(0, 5).join('; ') : ''}`);
 // the obvious ones by name, where the map has them
-const want = { park: [['Bog Run', 'bog'], ['Granite Steps', 'step'], ['Widowmaker Falls', 'step']], crawl: [['The Gauntlet', 'ford'], ['The Gauntlet', 'bog'], ['The Gauntlet', 'section'], ['Cobble Gully', 'section']], jungle: [['Ember Stairs', 'step'], ['Riverbed Run', 'ford']], desert: [['Redwall Stairway', 'step']], race: [['Dust Bowl Circuit', 'ford']] }[one] ?? [];
+const want = { park: [['Bog Run', 'bog'], ['Granite Steps', 'step'], ['Widowmaker Falls', 'step']], crawl: [['The Gauntlet', 'ford'], ['The Gauntlet', 'bog'], ['The Gauntlet', 'section'], ['Cobble Gully', 'section']], jungle: [['Ember Stairs', 'step'], ['Smokehole Ridge', 'step'], ['Fernfall Gorge', 'step'], ['Riverbed Run', 'ford']], desert: [['Redwall Stairway', 'step'], ['Goblin Reef', 'step'], ['Tortoise Domes', 'step']], race: [['Dust Bowl Circuit', 'ford']] }[one] ?? [];
 for (const [name, kind] of want) check(r.cruxes.some((c) => c.pathName === name && c.kind === kind && c.post), `${name}: its ${kind} cruxes are found and covered`);
 process.exit(fails ? 1 : 0);

@@ -1,10 +1,12 @@
 // Coralume Island: a jungle-covered volcanic island in open sea. A paved coast road rings it and a
 // paved mountain road switchbacks up to a summit viewpoint under the crater rim; graded dirt roads,
-// a ridge track and a narrow two-track cut through the jungle; four rated crawls (cliff shelf,
-// riverbed, basalt boulder field, a rock staircase to the rim); sand beaches and a bay with a
+// a ridge track and a narrow two-track cut through the jungle; six rated crawls (cliff shelf,
+// riverbed, basalt boulder field, and three double blacks of set pieces: round the crater to the rim,
+// over the north-west lava flows, up a jungle gorge); sand beaches and a bay with a
 // dock. The sea is the map's edge: shallow surf drives, deep water recovers the truck to shore.
 import { MAT, fbm, ridged, clamp, smooth, lerp, rng, catmull, arcLength, pathPoint, makeGrid, rockKit, lumps, potholes } from './common.js';
 import { setupWide, shapeAt, wideRocks, wideRelief, wideStep } from './widecrawl.js';
+import { SP } from './setpieces.js';
 
 export const ID = 'jungle';
 export const NAME = 'Coralume Island';
@@ -378,6 +380,9 @@ const BG0 = coastAt(-0.3); // (it leaves the coast road above the south shore of
 const STAIR_PTS = [[SUMMIT_LOT.x, SUMMIT_LOT.z], ...[
   [74, 2.45], [72, 2.85], [72, -3.0], [72, -2.55], [71, -2.1], [69, -1.6], [67, -1.1], [65, -0.6], [63, -0.1], [62, 0.4], [61, 0.9], [58, 1.35], // (once round, outside)
   [51, 1.8], [48, 2.3], [46, 2.8], [42, -3.05]].map(([r, a]) => polar(r, a)), [RIM.x, RIM.z]]; // (then inside, under the lot, up to the rim pad)
+// (polar about the island's centre; the point of a road nearest (x, z))
+const orp = (r, th) => [Math.cos(th) * r, Math.sin(th) * r];
+const roadNear = (road, x, z) => { let b = null; for (const q of road.pts) { const d = Math.hypot(q.x - x, q.z - z); if (!b || d < b.d) b = { d, q }; } return [b.q.x, b.q.z]; };
 // one rating per trail, the whole corridor at it (src/maps/widecrawl.js RATING); crux parts:
 // ledges, garden, steps, holes, camber (with another part), slab, notches, fin
 const X = (name, f, len = 16, o = {}) => ({ name, f, len, ...o });
@@ -413,18 +418,68 @@ export const TRAILS = [
       X('Point Ledges', 'ledges', 14), X('Clinker', 'notches', 14), X('Pressure Ridge', 'slab', 16, { slab: { h: 0.9, up: 0.3, down: 0.34 } }), X('Blowhole Rocks', 'garden', 18),
       X('Lighthouse Steps', 'ledges', 15), X('Spatter Field', 'garden', 18), X('Cooling Cracks', 'notches', 14), X('Shore Ledges', 'ledges', 16), X('Last Garden', 'garden', 16),
     ] } }),
-  // Ember Stairs (double black): a rock staircase to the crater rim, every step band split into
-  // pieces with different faces across the whole corridor (0.44-0.54 m), big rocks locking each
-  // band's ends; rock gardens and broken ledges on the treads between the flights.
-  buildPath({ name: 'Ember Stairs', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'rock', pts: STAIR_PTS, start: { pad: SUMMIT_LOT }, end: { pad: RIM }, win: 8, maxGrade: 0.2, // (graded gentler than the cone: the climbs are the step bands, not a 30% ramp)
-    steps: [33, 40, 47, 115, 122, 129, 136, 207, 214, 221, 302, 309, 316, 428, 435, 442, 449].map((s, k) => ({ s, rise: [0.46, 0.5, 0.52, 0.46, 0.48, 0.5, 0.52][k % 7], depth: 3.0 })),
+  // Ember Stairs (double black): a spiral round the crater on the cone's cinder and spatter, set
+  // pieces on sculpted ground (src/maps/setpieces.js): the cone rises to the +lat side all the way.
+  buildPath({ name: 'Ember Stairs', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'rock', pts: STAIR_PTS, start: { pad: SUMMIT_LOT }, end: { pad: RIM }, win: 8, maxGrade: 0.22,
     cross: { k: 0.3, up: 0.1, down: 0.1, from: 2.4 },
-    crawl: { base: [5.5, 5.5], ends: 6, cruxes: [
-      X('Lower Flight', 'steps', 22, { s: 40 }), X('Cinder Garden', 'garden', 18, { s: 66 }), X('Lava Teeth', 'notches', 14, { s: 88 }),
-      X('Second Flight', 'steps', 30, { s: 125 }), X('Broken Shelf', 'ledges', 16, { s: 160 }), X('The Lean', 'camber+garden', 16, { s: 185, side: 1 }),
-      X('Third Flight', 'steps', 22, { s: 214 }), X('Ash Garden', 'garden', 18, { s: 245 }), X('Scoria Ledges', 'ledges', 16, { s: 272 }),
-      X('Fourth Flight', 'steps', 22, { s: 309 }), X('Clinker Field', 'garden', 18, { s: 340 }), X('Rim Notches', 'notches', 14, { s: 368 }),
-      X('Crater Lean', 'camber+ledges', 16, { s: 395, side: -1 }), X('Top Flight', 'steps', 30, { s: 438 }),
+    crawl: { base: [5.5, 5.5], ends: 6, start: 22, pieces: [
+      SP('Cinder Bowl', 'bowl', 22, { depth: 1.8 }),
+      SP('Spatter Rampart', 'crest', 20, { height: 2.0 }),
+      SP('Dike Walk', 'spine', 24, { swing: 3.2, height: 1.0 }),
+      SP('Bomb Field', 'field', 22, { style: 'round', big: 0.14, slab: 0.08, density: 0.9 }),
+      SP('Tilted Tuff', 'shelf', 24, { tilt: [0.34, -0.16] }),
+      SP('Lava Tongue', 'slab', 26, { rise: 3.2, twist: 0.13 }),
+      SP('The Wedge', 'wedge', 22, { w: [4.8, 4.8], fall: 1.0 }),
+      SP('Organ Pipes', 'columns', 16, { rise: 1.0 }),
+      SP('The Throat', 'squeeze', 18, { w: [5.2, 5.2], gates: 2 }),
+      SP('Rim Holes', 'holes', 18),
+      SP('Scoria Twist', 'twist', 22, { rise: 2.0 }),
+      SP('Cinder Drop', 'drop', 18, { height: 1.7 }),
+      SP('Top Flight', 'stairs', 20, { treads: 4, gap: 12 }),
+      SP('Spatter Cones', 'tors', 22, { size: [2.6, 3.8], dome: 1.4 }),
+    ] } }),
+  // Smokehole Ridge (double black, 2026-11-28): the old lava flows on the north-west flank, from the
+  // coast road up a serpentine over the flows and back down to the coast road further west: aa
+  // clinker, a tumulus, a lava tube with its roof fallen in, pressure cracks, ropey slabs, tree molds,
+  // a spatter wall, a twisting flow, a drop into a kipuka, a pahoehoe spine, a pressure ridge, a pit
+  // crater, a lava choke and the flow's broken steps.
+  buildPath({ name: 'Smokehole Ridge', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'basalt', maxGrade: 0.26, win: 8,
+    pts: [fromCoast(-2.18), orp(300, -2.2), orp(276, -2.27), orp(268, -2.4), orp(266, -2.54), orp(250, -2.64), orp(232, -2.58), orp(228, -2.44), orp(222, -2.3), orp(210, -2.2), orp(194, -2.26), orp(190, -2.42), orp(195, -2.6), orp(208, -2.74), orp(240, -2.82), orp(282, -2.84), fromCoast(-2.86)],
+    cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
+    crawl: { base: [5.5, 5.5], start: 24, pieces: [
+      SP('Clinker Apron', 'field', 22, { style: 'mixed', big: 0.08, slab: 0.35, density: 0.75 }),
+      SP('Tumulus', 'dome', 26, { lat: -1.6, gap: 12 }),
+      SP('The Skylight', 'tube', 26, { gap: 12 }),
+      SP('Pressure Crack', 'crack', 20, { gap: 12 }),
+      SP('Ropey Ramp', 'slab', 26, { rise: 3.0, gap: 12 }),
+      SP('Tree Molds', 'holes', 18, { radius: [1.2, 1.5], depth: [0.44, 0.58], pitch: 2.7, spacing: 2.5, hump: 0.25, gap: 12 }),
+      SP('Spatter Wall', 'squeeze', 18, { w: [5.2, 5.2], gates: 2, gap: 12 }),
+      SP('Lava Twist', 'twist', 22, { gap: 12 }),
+      SP('Kipuka Drop', 'drop', 18, { gap: 12 }),
+      SP('Pahoehoe Spine', 'spine', 24, { gap: 12 }),
+      SP('Pressure Ridge', 'crest', 22, { height: 2.2, gap: 12 }),
+      SP('Pit Crater', 'bowl', 22, { depth: 2.2, gap: 12 }),
+      SP('Lava Choke', 'choke', 22, { w: [4.6, 4.6], gap: 12 }),
+      SP('Flow Steps', 'stairs', 20, { treads: 4, gap: 12 }),
+    ] } }),
+  // Fernfall Gorge (double black, 2026-11-28): from the coast road at West Cove up a jungle gorge to
+  // Ember Pass Road's second hairpin: mossy boulders, a creek gully, a waterfall, a root-choked boulder
+  // jam, an undercut bank, a moss dome, a punchbowl.
+  buildPath({ name: 'Fernfall Gorge', kind: 'trail', diff: 'dblack', width: 5.6, mat: 'river', maxGrade: 0.3, win: 6,
+    pts: [fromCoast(3.04), orp(300, 3.03), orp(282, 2.95), orp(262, 2.92), orp(246, 2.99), orp(242, 3.1), orp(232, -3.08), orp(216, -3.0), orp(200, -3.06), orp(192, 3.1), orp(182, 3.0), orp(168, 2.95), orp(160, 3.05), orp(170, -3.02), orp(176, -2.9), orp(169, -2.75), orp(155, -2.74), orp(147, -2.86), roadNear(MOUNTAIN, -134, -28)],
+    cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
+    crawl: { base: [5.5, 5.5], start: 24, pieces: [
+      SP('Mossbacks', 'field', 22, { style: 'round', big: 0.2, slab: 0.1 }),
+      SP('Creek Wedge', 'wedge', 22, { w: [4.8, 4.8], fall: 0.8, gap: 11 }),
+      SP('Fernfall', 'stairs', 22, { treads: 5, gap: 11 }),
+      SP('Root Cellar', 'choke', 24, { w: [4.6, 4.6], gap: 11 }),
+      SP('Undercut Bank', 'shelf', 24, { gap: 11 }),
+      SP('Gorge Holes', 'holes', 18, { gap: 11 }),
+      SP('Moss Dome', 'dome', 24, { lat: 1.6, gap: 11 }),
+      SP('Slick Crest', 'crest', 22, { gap: 11 }),
+      SP('Fern Slab', 'slab', 24, { rise: 2.6, gap: 11 }),
+      SP('The Pinch', 'squeeze', 18, { w: [5.2, 5.2], gates: 2, side: -1, gap: 11 }),
+      SP('Punchbowl', 'bowl', 22, { gap: 11 }),
     ] } }),
 ];
 // wide crawls: corridor widths, lines, cruxes (src/maps/widecrawl.js); the shoulder is where the corridor edge fades into the ground
@@ -438,6 +493,7 @@ for (const t of TRAILS) if (t.crawl) {
     const last = t.crawl.pinch.at(-1);
     if (last && q.s - last[1] < 10) last[1] = q.s; else t.crawl.pinch.push([q.s, q.s]);
   }
+  t.crawl.groundAt = groundHeight; // (set pieces read the natural ground: which way a shelf leans)
   setupWide(t, t.crawl); t.endShoulder = t.shoulder; t.shoulder = t.wideShoulder ?? WIDE_SHOULDER; } // (endShoulder: the narrow trail's, kept at the gate mouths so the road junctions bake as before)
 const PATHS = [...ROADS, ...TRAILS];
 
