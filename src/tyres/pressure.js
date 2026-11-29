@@ -22,7 +22,7 @@
 //    resistance (heat build-up in a flexing carcass), a softer, laggier tyre sideways (lower
 //    cornering stiffness: lateral compliance on the grip rows, slower steering response), heat
 //    when driven faster than the pressure is good for, and below the bead pressure a hard corner
-//    or side hit can unseat a bead: a flat, fixed by the repair key.
+//    or side hit can unseat a bead: a flat, fixed by a respawn (Backspace, Y, a spawn point).
 import { MAT } from '../maps/common.js';
 import { DEEP } from '../deepsand.js';
 
