@@ -46,6 +46,7 @@ for (const st of STAGES) {
   console.log(`${String(st.n).padStart(2)}  ${st.name.padEnd(20)} ${st.s0.toFixed(0).padStart(5)} ${st.len.toFixed(0).padStart(5)} ${climb.toFixed(1).padStart(6)}  ${(gmax * 100).toFixed(0)}% (${(Math.atan(gmax) * 57.3).toFixed(0)} deg)`);
 }
 
+// (Set-piece stages carry no step slabs, gatekeepers or lanes: these loops find none there.)
 // Wide stages carry one slab per lane (r.step.lane / lat): each is measured on its own line. Every
 // lane is a way through at the stage's rating (no easier lane round it), so the climbing cap holds
 // on every lane, and no line is taller than any rig walks.
@@ -80,7 +81,15 @@ for (const st of STAGES.filter((s) => s.steps)) for (const [lane, L] of Object.e
 // tyres (lc70 1.86 m) in which the surface stays within 0.62 m of the tread (crawlable)
 console.log('narrowest clear lane per stage (m, rocks under 0.45 m above the tread count as drivable):');
 const need = 1.86;
+// (a set-piece stage, st.piece: no lane is laid out or kept clear; the check is that the scout's
+// line through its finished rock has no wall: src/maps/scout.js, test/setpieces.mjs)
 for (const st of STAGES) {
+  if (st.piece) {
+    const w = t.scout.walls.filter((s) => s >= st.s0 && s < st.s1);
+    console.log(`  ${String(st.n).padStart(2)} ${st.name.padEnd(20)} set piece: the scout's line ${w.length ? `meets a wall at s=${w.slice(0, 4).join(', ')}` : 'gets through'}`);
+    if (w.length) bad(`stage ${st.n}: no way through (scout walls at s=${w.slice(0, 4).join(', ')})`);
+    continue;
+  }
   let worst = 99, wAt = 0;
   for (let u = 7; u < st.len - 3; u += 1) {
     const s = st.s0 + u, hw = t.pts[Math.min(t.pts.length - 1, Math.round(s / 0.5))].w / 2 + 0.3, p = pathPoint(t, s);

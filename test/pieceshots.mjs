@@ -1,6 +1,6 @@
 // Screenshots of every set piece on the set-piece crawls (src/maps/setpieces.js: Widowmaker Falls on
 // the Trail Park, The Gauntlet's stages and Cobble Gully on ?map=crawl): per piece a driver's view (the
-// chase camera low behind the truck, parked a few metres before the piece on the scout's line, facing
+// chase camera low behind the truck, parked at the start of the piece on the scout's line, facing
 // along the trail) and an overhead view over the piece's middle. Needs a dev server.
 //   CHROME=<chrome.exe> PORT=<port> node test/pieceshots.mjs <outdir> [maps=park,crawl] [filter]
 // GPU=1 asks for the real GPU.
@@ -38,7 +38,7 @@ for (const map of maps) {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const T = await import('/src/terrain.js');
         const path = pc.k === 'trail' ? T.TRAILS[pc.i] : T.COURSES[pc.i];
-        const s = cam === 'over' ? (pc.s0 + pc.s1) / 2 : Math.max(2, pc.s0 - 5), p = T.pathPoint(path, s);
+        const s = cam === 'over' ? (pc.s0 + pc.s1) / 2 : Math.max(2, pc.s0 + 1), p = T.pathPoint(path, s);
         const lat = path.wayAt ? path.wayAt(0, s) : path.lineAt ? path.lineAt('mid', s) : 0;
         const x = p.x - p.tz * lat, z = p.z + p.tx * lat, c = window.__game.car;
         c.reset({ x, y: T.heightAt(x, z) + 2.2, z }, Math.atan2(-p.tx, -p.tz));

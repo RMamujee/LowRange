@@ -21,7 +21,7 @@ Work lands on `main` through feature branches; `git branch -a` shows any not mer
 | Area | State |
 |---|---|
 | Physics | Custom tyre and drivetrain solver on Rapier: solid axles and independent suspension, manual gearbox, high / low range, lockers, LSD and traction control, an auto-clutch with a stall assist, a static tyre hold for parked trucks, a driveline parking brake. Ride: `src/ride.js` (progressive bump stops, droop straps, two-slope dampers, restitution 0 on every vehicle collider). Collision ends after the models (`chassis.ends`) on the Cruiser and the Pickup, a modelled underside on the Rally Sedan. Damage: `src/damage/`. |
-| Maps | **Trail Park** (640 m map: ring road, five spokes, five rated crawls of 486-548 m, each a boulder field at its rating across its whole width: see *Tougher, longer crawls*), **Race Track**, **The Gauntlet** (`?map=crawl`: 12 stages, one rating (double black), three lanes per wide stage all at the stage's step, plus three side courses), **Coralume Island** (`?map=jungle`), **Sunfall Basin** (`?map=desert`). One marker kind per trail on every map (`src/art/trail_markers.js`). |
+| Maps | **Trail Park** (640 m map: ring road, five spokes, five rated crawls of 491-548 m: four boulder fields at their rating across the whole width (see *Tougher, longer crawls*), Widowmaker Falls thirteen set pieces (see *Set-piece double blacks*)), **Race Track**, **The Gauntlet** (`?map=crawl`: 12 stages, one rating (double black), stages 2-11 set pieces with no lanes (see *Set-piece double blacks*), plus three side courses), **Coralume Island** (`?map=jungle`), **Sunfall Basin** (`?map=desert`). One marker kind per trail on every map (`src/art/trail_markers.js`). |
 | Maps | **Trail Park** (5 rated trails, wide crawl corridors with easy / hard / extreme lines), **Race Track**, **The Gauntlet** (`?map=crawl`: 12 stages, wide with three lines, plus three side courses), **Coralume Island** (`?map=jungle`), **Sunfall Basin** (`?map=desert`): wide crawls with one rating per trail, rock wall to wall, about 10 minutes each (see *Wide crawls: one rating per trail*). |
 | Spawn points | J / pause menu / map signposts; derived from map data and footprint-checked (grade, roughness, 0.08 m cross-axle twist, water / bog, colliders). `src/spawns.js`. |
 | Backspace respawn | Back to the start of the crawl you started, else to your last spawn, fully repaired; no repair-in-place key any more. `src/respawn.js`. |
@@ -33,6 +33,83 @@ Work lands on `main` through feature branches; `git branch -a` shows any not mer
 | HUD | Pixel-art boards in the legibility restyle (body font, contrast colours), all in the pure layout `src/hud/layout.js`: cluster, engine, tyre, chassis, winch, minimap; big map with corridors. |
 | Desktop | Electron offline game (`npm run desktop`, `npm run dist:win`), unsigned. F10 settings, F11 / Alt+Enter fullscreen. |
 | Art | glTF vehicles (`public/models/vehicles/`), procedural fallback, set dressing in `src/art/`; Blender world files per map in `art/blender/`. |
+
+## Set-piece double blacks: Widowmaker Falls, The Gauntlet, Cobble Gully (2026-11-29)
+
+User brief after driving the corridors: "more technical rocks like in BeamNG, this feels super repetitive; more slopes, curves, angles and obstacles to crawl over", then "the constant ledges feel super repetitive and so do the pathways: it should just be more things and you have to be creative to get through". So the three double blacks on the park and crawl maps were rebuilt as sequences of distinct, named obstacles on sculpted ground, with no laid-out ways and no repeated ledge bands. Other ratings' trails are unchanged (their generator code paths and random streams are untouched; the park's off-path scattered boulders moved, because Widowmaker no longer draws from the shared stream). No vehicle, tyre or drivetrain change. All rock is fixed.
+
+**The kit (`src/maps/setpieces.js`, pure).** Ground features in a path's own frame (s along, lat right of travel) that the bakes add per cell: `mound` (domes, whalebacks, potholes, humps: elliptical, any yaw, peaked or table-topped), `ridge` (a whaleback, spine, gutter or crack between two points, round / V / flat section), `tilt` (a lean that can change with s), `bank` (walls, cut banks, drop-offs beside the tread), `rough`, `stepDown`; collected per path in a `groundSet` (binned by s). Rock builders, each burying its base on the ground plane: `slab` (a sheet of bedrock: top `proud` m above the ground, pitched `gp` and rolled `gr`, chamfered edges, optional undercut; a wedge, a tilted shelf, a table or a tier), `boulder` (angular blocks from a broken box, or rounded; any size, tilted), `dome`, `fin` (a blade of rock, leaning), `log`. `scatter` throws rocks from a weighted mix over a patch: unclimbable ones ('block') keep 3.1 m of clear ground between any two (so a field can never wall the corridor off), climbable ones may overlap and stack.
+
+**The scout (`src/maps/scout.js`).** After a trail's rocks are laid, `scoutLine` finds the cheapest way the Cruiser's wheels can be put through them (DP over s x lat: four tyres on rock costed by height, walls where a tyre meets 'block' rock or a climb over 0.62 m, diff / belly hang-ups against 0.25 / 0.40 m clearance over the tyres' support, roll past 13 degrees, hairpin radius under 6.5 m, the body sides near unclimbable rock). `scoutRepair` smooths it as a driver would steer, walks it 0.35 m either side, and where a loose-sized rock (rubble, knuckle, cobble, kicker: never a set piece's slab, ledge, fin, wedge, chockstone, log or block) would hang a diff or the belly right there, knocks its crown down; three rounds. Nothing is cleared: the line still has its tyres on rock (test/setpieces.mjs measures it). The result is the trail's `ways` / `lines` (one line, every lane name reads it), used by the autopilots (test/trails.mjs, test/crawl.mjs, test/coursedrive.mjs, test/piecedrive.mjs) and the recovery-point scan, never drawn. `t.scout` records walls (0 on all three), trimmed crowns and what is left.
+
+**Widowmaker Falls** (`src/maps/widowmaker.js`; the park's sector-2 switchbacks with S-bends, `wiggle: 4`; 491 m, 42 m up and 43 m down along its centre line, the pieces' own relief on top). Thirteen pieces, placed where the profile suits them:
+
+| s (m) | Piece | The problem |
+|---|---|---|
+| 23-44 | Knuckle Field | rounded granite of every size packed wall to wall, a few house-sized; tyres on top, diffs between |
+| 46-71 | The Drop-in | down a 25% pitch and off a skewed lip (0.5 m left, 1.1 m right), a stone ramp under its low end |
+| 73-108 | Granite Apron | up and round the hairpin on shingled slabs, each its own tilt, toes down the hill, lips up |
+| 111-141 | The Whaleback | a 1.35 m bedrock dome lying diagonally across: flank, blind crest, gutters and potholes on its back |
+| 144-166 | The Notch | a squeeze that kinks across between 2.4 m walls, V floor, broken rock and a chockstone in it |
+| 168-199 | The Cauldron | drop into a 1.8 m rock bowl full of humps and holes and knuckles, climb out |
+| 202-249 | Shelf Road | a climbing shelf leaning to 17 degrees above a 2.2 m drop, kickers, slabs leaning out |
+| 252-287 | The Slide | four big slab sheets down a 26% pitch that twists, lips at their low ends, two diagonal gutters |
+| 290-323 | Razorbacks | fins at every angle, 0.26-0.68 m: straddle the low, climb the tall |
+| 326-353 | The Corkscrew | the lean swings left-up, right-up, left-up round two bends, humps and holes everywhere |
+| 356-385 | Boulder Choke | four house-sized blocks, wedges leaning on them, stacked blocks, a chockstone with a stone ramp |
+| 388-433 | Widowmaker Falls | eleven half-tiers of granite up the 25% climb, each block its own lip (0.36-0.54 m) and roll, a diagonal seam where the tiers are staggered by half a tier |
+| 436-461 | The Tailrace | down a winding V gutter, wedges on its walls tipping you onto a sidewall |
+
+Rubble and knuckles fill the gaps between pieces. Ground relief from the park's generic RELIEF is kept at 45% as texture. Rocks of a set piece are dropped from a marker spot only where they would bury the post (the edges are as rocky as the middle). 1739 rocks (was about 2000).
+
+**The Gauntlet** (`src/maps/gauntlet_pieces.js`; `src/maps/crawl.js` keeps the course, gates, widths, bypass, spurs, bog and ford). Stages 2-11 are set pieces, no lanes; the old staircases' rise went into the stages' grades, and the summit is now 56.4 m (was 58.4: the Waterfall's steps are gone). Stage names changed:
+
+| # | Stage | The problem |
+|---|---|---|
+| 2 | Twister Flats | humps and holes thrown all over the flat, diagonal ditches, rubble and slab chips |
+| 3 | Crooked Stairs | four tiers of broken slab, every tread its own height, tilt and angle (this trail's one ledge feature) |
+| 4 | Leaning Sheets | round the bend across big rock sheets leaning downhill on a 10 degree hillside |
+| 5 | Talus Run | broken angular blocks of every size tipped every which way |
+| 6 | Dome Climb | the 20-35 degree slab with bedrock domes to zig-zag between, diagonal cracks, potholes, gravel at the top |
+| 7 | The Spine | a long V spine of bedrock up the middle with fins on it, wedges either side tipping you towards or away |
+| 8 | Bog & Rock Creek | the bog, then the ford full of rounded river boulders |
+| 9 | The Slot | three squeezes between giant boulders 9 m apart: one with a chockstone, one with a low wall and the ground tipping to it, one with an undercut slab; rubble and wedges on the hairpins |
+| 10 | Pothole Pan | water-worn bedrock sheets over deep steep-walled potholes with rims, boulders lodged in some |
+| 11 | Chockstone Chimney | the 30% gully to the summit between 2.2 m walls, four chockstones wedged across it, the hardest thing out here |
+
+1319 set-piece rocks. Map: 3122 rocks (was 3130), 458 colliders (was 494).
+
+**Cobble Gully** (`src/maps/cobble_gully.js`; `src/maps/crawl_courses.js`): rerouted to zig-zag down the hillside east of the summit in four legs and three hairpins (x 27-137, z -60 to -139), 418 m (was 234 m): 22 m down from 54 m to 32 m along its centre line and 11 m back up. Its access tracks moved with it (Gully Track to the new start, Gully Exit from the new finish to the Slab Track). Nine sections, each a piece:
+
+| Section | The problem |
+|---|---|
+| Pour-over | down a slab chute and off a slanting 0.75 m pour-over into the scour hole under it (a designed drop: `drop` on the section, exempt in coursecheck's ground-step check) |
+| Cobble Run | river cobble packed wall to wall between gully walls |
+| Log Jam | round the first hairpin through logs at every angle, some on others |
+| The Chute | 36% down between 2 m walls 8 m apart, cobble all the way, a broken slab step half way |
+| Undercut Bank | a shelf leaning out over the creek: overhanging slabs from the cut bank, wedges tipping you off |
+| Boulder Bar | round the second hairpin over giant river boulders, cobble between |
+| Braided Creek | channels winding across the bed and cutting the cobble bars, driftwood |
+| Slickrock Bend | round the last hairpin on polished slickrock sheets that lean one way then the other |
+| Climb-out | 22% up a rock rib with slab and boulder steps, the lean swapping sides |
+
+**Proof of passability** (Cruiser, 4-Low, lockers, aired down; the autopilots follow the scout's line and back up after 20 s without progress):
+
+| Trail | Length | Cruiser | Pickup | Proof |
+|---|---|---|---|---|
+| Widowmaker Falls | 491 m | done 737 s (12.3 min), 14 back-ups | stuck at 87 m (Granite Apron, the hairpin climb) | `MAP=park node test/trails.mjs lc70 1500 all Widowmaker`; every piece alone: `JOBS=4 MAP=park node test/piecedrive.mjs lc70 widow` |
+| The Gauntlet | 783 m | FINISHED 759 s (12.7 min), 2 back-ups (stages 27 54 56 68 134 69 68 27 133 64 49 s) | FINISHED 1043 s (17.4 min), 4 back-ups | `node test/crawl.mjs lc70 1 12 150`; every stage alone: `MAP=crawl node test/piecedrive.mjs lc70 gauntlet` |
+| Cobble Gully | 418 m | done 588 s (9.8 min), 4 back-ups | stuck at 48 m (Pour-over) | `MAP=crawl node test/piecedrive.mjs lc70 cobble whole 1500`; every section alone: `... lc70 cobble` |
+
+test/piecedrive.mjs drives each piece alone from a few metres before it (or `whole`: the trail end to end, with split times). Every one of the 32 pieces passed alone in the Cruiser on the final code. The Pickup was not expected to finish: it finishes The Gauntlet on the scout's line and stops early on the other two. In test/winch.mjs the Pickup, driven up the Chockstone Chimney's centre line (not the scout's), stalls at u = 22 m and is winched to the top in 2 hook-ups.
+
+**Recovery posts:** none uncovered on Widowmaker Falls, The Gauntlet or Cobble Gully (`node test/recovery_points.mjs`: the park still fails on Granite Steps / Bog Run, the desert on Knucklebone Canyon: not these trails).
+
+**Performance** (this desktop, other agents' simulations running alongside, noisy): physics step in each trail's rockiest 20 m (`test/stepcost.mjs`, all trails' mean): park 0.863 -> 0.878 ms, crawl 0.651 -> 0.675 ms (two runs each; a first run under load read 1.11 / 0.80). Rock generation in Node (the scout and the set pieces): park 715 -> about 910 ms, crawl 69 -> about 470 ms. Browser load to a drivable truck (`test/markershots.mjs` shots=0, dev server, baseline e16cd80 served alongside, alternated, two rounds after a warm-up): Trail Park 7.3 / 7.6 s before, 8.0 / 6.9 s after; The Gauntlet 4.7 / 4.1 s before, 4.9 / 4.2 s after: no change beyond the noise (the park's rock count fell 10137 -> 9941, not enough to show). Frame time was not measured A/B in this pass.
+
+**Tests changed:** test/trailrocks.mjs (a set-piece trail: its scout line has no wall, and the no-clean-way check at 0.3 m; the way / rating-range checks only for the generator trails), test/coursecheck.mjs (a section's designed `drop` is exempt from the ground-step check), test/winch.mjs (the Pickup's winch climb is the Chockstone Chimney, its stage end at u = 40 m), test/trails.mjs / test/crawl.mjs / test/coursedrive.mjs (follow the scout's line on a set-piece trail; crawl.mjs's PACE table by the new stage names, the old stages' paces). New: test/setpieces.mjs (passable, no lane: rock under the line vs across the piece, no repeated piece, at most two pieces with ledges, sizes and kinds), test/piecedrive.mjs, test/pieceshots.mjs (driver and overhead screenshot per piece; needs a dev server).
+
+**Not right yet:** see *Open problems* (set pieces).
 
 ## Tougher, longer crawls; one marker per trail (2026-11-28, Trail Park + The Gauntlet)
 
@@ -581,6 +658,7 @@ Backspace no longer repairs in place. It puts a new, fully repaired truck (uprig
 
 ## Open problems
 
+- **Set pieces (2026-11-29), not right yet:** the proof is the autopilot on the scout's line, a weak driver: it needed 14 back-ups on Widowmaker Falls (the Granite Apron hairpin climb, the Falls) and 2-4 elsewhere; a human must drive all 32 pieces (checklist). The scout's truck model is approximate (axle, belly and body as points on a 0.25 m grid); it knocked down the crowns of 75 / 13 / 32 loose-sized rocks on Widowmaker / The Gauntlet / Cobble Gully so its line never hangs a diff. Some pieces read thinner from the cab than overhead (Pothole Pan, Twister Flats: their obstacle is mostly ground, which the toon shading flattens); the Cauldron's and the Whaleback's heightfield shapes are soft at 1 m cells. The Gauntlet takes 12.7 min in the Cruiser on crawl.mjs but 15.5 min on an earlier build with a denser Slot: its time is sensitive to the Slot and the Talus Run. Pickup: finishes The Gauntlet, stops at 87 m on Widowmaker (Granite Apron) and at 28-48 m on Cobble Gully (Pour-over). The Blender world files and docs/previews were not regenerated (orchestrator).
 - Hill starts at about 30% throttle roll back in the Pickup and the Sedan (pre-existing; the stall assist cannot help: the modelled V6 nets 59 N m at the bite rpm). The fix belongs in the throttle / torque model or the bite rpm.
 - Parked across two loose stones on the parking brake only (`node test/parkloose.mjs`, the four FAIL lines: cross-axle FL + RR on 8 degrees, and the Cruiser FL + FR): 2-4 mm of creep in the last 10 s on two rigs, a 5-24 mm settle. The open rear diff lets the rear wheels counter-rotate under the parking brake, and a pinned stone's patch then sits at its footing limit. Foot brake, single stones, logs and loose + fixed all hold. A fix probably needs the static hold's squeeze (anchors and suspension kinematics disagreeing by mm, every held patch at mu x N) removed in general, which changes the fixed-ground hold: measure with `slopehold`, `parkbrake`, `ledgeclimb` and the Widowmaker climb.
 - In gear with the engine off (stalled with the auto-clutch off) a truck is not held even on fixed ground: in 1st low it rolls 14-550 mm on the flat and 0.2-2.4 m down 8 degrees in 35 s (`parkloose.mjs` 'info' lines). A stopped engine is only inertia in the drivetrain solve: its friction is applied as a torque, and nothing acts as compression drag. A fix belongs in `Drivetrain.step` (a boxed engine-drag row when not running).
@@ -602,6 +680,12 @@ Backspace no longer repairs in place. It puts a new, fully repaired truck (uprig
 
 ## Playtest checklist (by feature)
 
+### Set-piece double blacks (new)
+
+- [ ] Drive Widowmaker Falls, The Gauntlet and Cobble Gully in the Cruiser (4-Low, lockers, aired down): does every piece feel like its own problem, with no lane laid out and no stretch of the same scattered boulders? Is each one passable by a careful driver, with a winch post where you need one?
+- [ ] Widowmaker Falls: the Granite Apron hairpin climb and the Falls themselves (the autopilot backs up there); The Notch and the Tailrace (roll); Shelf Road (the drop beside it).
+- [ ] The Gauntlet: The Slot (squeezing through), Dome Climb (35 degrees with domes), the Chockstone Chimney; about 12-13 minutes?
+- [ ] Cobble Gully: the Pour-over drop, Boulder Bar, Slickrock Bend; about ten minutes? Do the gully walls and the hairpins read from the cab?
 ### Tougher crawls, one marker per trail (new)
 
 - [ ] Each park trail end to end in the Cruiser (and the Pickup): is green now what blue was, blue what black was, black what double black was, double black harder than anything before? Is there really no easy way round anywhere, and still room to pick your own way?

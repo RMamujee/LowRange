@@ -135,7 +135,7 @@ export function widowmakerRocks(t, heightAt, hw) {
   // ---- Granite Apron: shingled slabs every which way, a few blocks standing on them, rubble in the cracks
   { const p = use('apron');
     scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p, 0.2), n: 6, taken: tk('apron'), mix: [{ w: 1, make: boulderM(p, 'block', [1.8, 2.8], [0.95, 1.6], { facets: 9, block: true }) }] });
-    scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p, -0.5), n: 62, taken: tk('apron'), mix: [{ w: 1, make: slabM(p, [2.2, 4.6], [1.8, 3.6], [0.06, 0.2], 0.1, 0.12, 0.35, 0.02) }] }); // (shingles: each rises uphill from a toe that meets the ground, its lip faces up the hill)
+    scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p, -0.5), n: 48, taken: tk('apron'), mix: [{ w: 1, make: slabM(p, [2.2, 4.6], [1.8, 3.6], [0.05, 0.17], 0.09, 0.1, 0.35, 0.02) }] }); // (shingles: each rises uphill from a toe that meets the ground, its lip faces up the hill)
     scatter({ R, t, s0: p.s0, s1: p.s1, lat: within(p), n: 70, taken: tk('apron'), mix: [{ w: 1, make: rubbleM(p) }] });
   }
   // ---- The Drop-in: blocks above the lip, a rubble ramp under its low (left) end, a tilted slab

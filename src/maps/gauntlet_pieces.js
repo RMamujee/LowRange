@@ -138,7 +138,7 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
         break;
       case 'talus':
         sc(6, [{ w: 1, make: boulderM(P, 'block', [1.6, 2.6], [0.9, 1.6], { block: true, facets: 8, tiltMax: 0.4 }) }], { m: 0 });
-        sc(170, [{ w: 3, make: boulderM(P, 'crawl', [0.5, 1.6], [0.2, 0.55], { facets: 8, tiltMax: 0.5 }) }, { w: 1, make: slabM(P, 'slab', [1.2, 2.2], [0.9, 1.6], [0.12, 0.3], [-0.2, 0.2], [-0.25, 0.25], 1.5) }]);
+        sc(140, [{ w: 3, make: boulderM(P, 'crawl', [0.5, 1.6], [0.2, 0.52], { facets: 8, tiltMax: 0.5 }) }, { w: 1, make: slabM(P, 'slab', [1.2, 2.2], [0.9, 1.6], [0.12, 0.3], [-0.2, 0.2], [-0.25, 0.25], 1.5) }]);
         sc(130, [{ w: 1, make: rubbleM(P, [0.2, 0.5], [0.08, 0.26]) }]);
         break;
       case 'domes':
@@ -153,6 +153,7 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
         for (let u = 12, k = 0; u < st.len - 10; u += 3.4 + R() * 2, k++) { const sd = k % 2 ? 1 : -1, ll = l(u) + sd * (2.6 + R() * 1.8), f = frameAt(T, S(u), ll); tag(K.slab({ x: f.x, z: f.z, rotY: f.rotY + (R() - 0.5) * 0.8, len: 1.8 + R() * 1.2, wid: 1.4 + R() * 0.6, proud: 0.22 + R() * 0.12, gr: -sd * (0.2 + R() * 0.15) }), P, 'wedge', S(u), ll, 0.45); taken.push({ x: f.x, z: f.z, r: 1.0 }); }
         sc(4, [{ w: 1, make: boulderM(P, 'block', [1.5, 2.2], [0.9, 1.4], { block: true }) }], { m: 0 });
         sc(115, [{ w: 2, make: rubbleM(P) }, { w: 1, make: boulderM(P, 'crawl', [0.5, 1.0], [0.2, 0.38]) }]);
+        sc(45, [{ w: 1, make: boulderM(P, 'crawl', [0.5, 1.1], [0.2, 0.4], { facets: 9 }) }, { w: 1, make: rubbleM(P) }], { lat: (s) => { const u = s - st.s0; return [l(u) - 3.2, l(u) + 3.2]; } }); // (broken rock heaped along the spine's flanks)
         break;
       }
       case 'creek': {
@@ -176,10 +177,12 @@ export function gauntletRocks(T, STAGES, heightAt, hw) {
         }
         sc(4, [{ w: 1, make: boulderM(P, 'block', [1.6, 2.4], [0.9, 1.5], { block: true, facets: 9 }) }], { s0: S(7), s1: S(36), m: 0 });
         sc(3, [{ w: 1, make: boulderM(P, 'block', [1.6, 2.4], [0.9, 1.5], { block: true, facets: 9 }) }], { s0: S(68), s1: S(st.len - 5), m: 0 });
-        sc(170, [{ w: 2, make: rubbleM(P) }, { w: 2, make: boulderM(P, 'crawl', [0.5, 1.2], [0.2, 0.45], { facets: 8 }) }, { w: 1, make: slabM(P, 'wedge', [1.4, 2.4], [1.0, 1.6], [0.15, 0.26], [-0.1, 0.1], [-0.2, 0.2], 1.5) }], { s0: S(7), s1: S(st.len - 5) });
+        sc(115, [{ w: 3, make: rubbleM(P) }, { w: 2, make: boulderM(P, 'crawl', [0.5, 1.2], [0.2, 0.42], { facets: 8 }) }, { w: 1, make: slabM(P, 'wedge', [1.4, 2.4], [1.0, 1.6], [0.15, 0.26], [-0.1, 0.1], [-0.2, 0.2], 1.5) }], { s0: S(7), s1: S(st.len - 5) });
         break;
       }
       case 'pan':
+        // water-worn bedrock sheets, low and rounded, between and over the potholes' rims
+        sc(16, [{ w: 1, make: slabM(P, 'slab', [3, 5.5], [2.4, 4], [0.12, 0.24], [-0.06, 0.06], [-0.1, 0.1], 1.5) }], { tries: 30 });
         sc(18, [{ w: 1, make: boulderM(P, 'crawl', [0.9, 1.4], [0.3, 0.5], { facets: 18, tiltMax: 0.1 }) }]);
         sc(3, [{ w: 1, make: boulderM(P, 'block', [1.5, 2.2], [0.9, 1.3], { block: true, facets: 18 }) }], { m: 0 });
         sc(100, [{ w: 1, make: rubbleM(P, [0.3, 0.6], [0.1, 0.28]) }]);

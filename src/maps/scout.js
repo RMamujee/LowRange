@@ -12,7 +12,14 @@
 // rides CLEAR m above the mean of its two tyres' support: a rock standing higher than that under it
 // is a hang-up (a heavy cost, scaled by how far it stands into the axle). The line drifts at most
 // 0.25 m across per 0.5 m along (27 degrees), paying for every turn.
-import { clamp, lerp, pathPoint } from './common.js';
+import { clamp, lerp } from './common.js';
+// a path's point at arc length s (as common.js pathPoint, by binary search: the scout asks a lot)
+function pathPoint(path, s) {
+  const P = path.pts; let lo = 0, hi = P.length - 1;
+  if (s <= P[0].s) lo = 0, hi = 1; else if (s >= P[hi].s) lo = hi - 1; else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].s < s) lo = m; else hi = m; }
+  const a = P[lo], b = P[lo + 1] ?? P[lo], t = clamp((s - a.s) / Math.max(1e-6, b.s - a.s), 0, 1), tx = b.x - a.x, tz = b.z - a.z, L = Math.hypot(tx, tz) || 1;
+  return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), h: lerp(a.h, b.h, t), tx: tx / L, tz: tz / L };
+}
 
 export const SCOUT = { LIM: 0.62, CLEAR: 0.25, BELLY: 0.4, TRACK: 0.81, AXLE: 1.6, DS: 0.5, DL: 0.25 };
 
@@ -67,9 +74,9 @@ export function rockProbe(rocks, heightAt) {
 }
 
 // heightAt: the ground
-export function scoutLine(t, rocks, { halfWidth, heightAt, s0 = 0, s1 = t.length, margin = 1.15, lim = SCOUT.LIM } = {}) {
+export function scoutLine(t, rocks, { halfWidth, heightAt, s0 = 0, s1 = t.length, margin = 1.15, lim = SCOUT.LIM, probe = null } = {}) {
   const { DS, DL, TRACK, AXLE, CLEAR } = SCOUT;
-  const under = rockProbe(rocks, heightAt);
+  const under = probe ?? rockProbe(rocks, heightAt);
   const ns = Math.max(2, Math.floor((s1 - s0) / DS) + 1);
   let hwMax = 0; for (let i = 0; i < ns; i++) hwMax = Math.max(hwMax, halfWidth(s0 + i * DS));
   const nl = Math.floor((2 * hwMax) / DL) + 1, latOf = (j) => -hwMax + j * DL;
@@ -83,39 +90,33 @@ export function scoutLine(t, rocks, { halfWidth, heightAt, s0 = 0, s1 = t.length
     const A2 = Math.abs((P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[1][1] - P[0][1]) * (P[2][0] - P[0][0]));
     return A2 < 1e-6 ? Infinity : (a * b * c) / (2 * A2);
   };
+  // each row is probed once per DL across (the corridor and 1.5 m past it): the tyres, diffs, belly
+  // and body sides of every lat read those probes (offsets rounded to the DL grid)
+  const ext = Math.ceil(1.6 / DL), np = nl + 2 * ext, pH = new Float32Array(np), pC = new Float32Array(np), pB = new Uint8Array(np), pG = new Float32Array(np);
+  const k = (o) => Math.round(o / DL), kT = k(TRACK), kD = k(0.3), kB = k(0.55), kS1 = k(1.2), kS2 = k(1.5);
   for (let i = 0; i < ns; i++) {
     const s = s0 + i * DS, p = pathPoint(t, s), hw = halfWidth(s), row = [pathPoint(t, s - 3), p, pathPoint(t, s + 3)];
+    for (let q = 0; q < np; q++) { const l = latOf(q - ext), x = p.x - p.tz * l, z = p.z + p.tx * l, u = under(x, z); pH[q] = u.h; pC[q] = u.c; pB[q] = u.b ? 1 : 0; pG[q] = heightAt(x, z) + u.h; }
     for (let j = 0; j < nl; j++) {
-      const lat = latOf(j);
+      const lat = latOf(j), q = j + ext;
       if (Math.abs(lat) > hw - margin) { axle[i * nl + j] = 1e6; continue; }
-      let c = 0, sup = 0, side = 0;
-      for (const sd of [-1, 1]) {
-        const o = lat + sd * TRACK, x = p.x - p.tz * o, z = p.z + p.tx * o, u = under(x, z);
-        if (u.b || u.c > lim) { c = 1e6; break; }
-        c += (u.h / lim) ** 2; sup += u.h / 2;
-        side += sd * (heightAt(x, z) + u.h);
-      }
+      let c = 0, sup = 0;
+      for (const sd of [-1, 1]) { const w = q + sd * kT; if (pB[w] || pC[w] > lim) { c = 1e6; break; } c += (pH[w] / lim) ** 2; sup += pH[w] / 2; }
       if (c < 1e6) {
         // roll: the axle's two tyres at different heights (ground and rock), past 13 degrees
-        const roll = Math.abs(side) / (2 * TRACK);
+        const roll = Math.abs(pG[q + kT] - pG[q - kT]) / (2 * TRACK);
         if (roll > 0.23) c += 30 * (roll - 0.23);
         const R = radius(row, lat);
         if (R < 6.5) c += 40 * (6.5 - R);
         // the body's sides (and a steering error's worth more) keep off the unclimbable rock
-        for (const o of [-1.2, 1.2, -1.5, 1.5]) if (under(p.x - p.tz * (lat + o), p.z + p.tx * (lat + o)).b) c += Math.abs(o) < 1.3 ? 150 : 25;
+        if (pB[q - kS1] || pB[q + kS1]) c += 150 * (pB[q - kS1] + pB[q + kS1]);
+        if (pB[q - kS2] || pB[q + kS2]) c += 25 * (pB[q - kS2] + pB[q + kS2]);
         // the diff: the rock under the axle's middle (and 0.3 m either side) against its clearance
-        for (const o of [-0.3, 0, 0.3]) {
-          const d = under(p.x - p.tz * (lat + o), p.z + p.tx * (lat + o));
-          if (d.b) { c = 1e6; break; }
-          const into = d.h - (sup + CLEAR);
-          if (into > 0) c += 3 + 40 * into;
-        }
+        for (const o of [-kD, 0, kD]) { if (pB[q + o]) { c = 1e6; break; } const into = pH[q + o] - (sup + CLEAR); if (into > 0) c += 3 + 40 * into; }
       }
       axle[i * nl + j] = c; supA[i * nl + j] = sup;
       // the belly between the axles (frame, sliders, tank): BELLY m over the mean of the four tyres
-      let b = 0;
-      for (const o of [-0.55, 0, 0.55]) b = Math.max(b, under(p.x - p.tz * (lat + o), p.z + p.tx * (lat + o)).h);
-      belly[i * nl + j] = b;
+      belly[i * nl + j] = Math.max(pH[q - kB], pH[q], pH[q + kB]);
     }
   }
   const off = Math.round(AXLE / DS);
@@ -156,8 +157,8 @@ export function lineArray(t, line, ease = 8) {
 
 // Walk a line (lat(s)) with the truck as the scout models it and list the rocks in its way: a tyre on
 // unclimbable rock or a climb over LIM, a diff or the belly into rock. Returns [{ rock, s, why }].
-export function lineTrouble(t, rocks, lat, { heightAt, s0, s1, lim = SCOUT.LIM, shift = 0 } = {}) {
-  const { TRACK, AXLE, CLEAR, BELLY } = SCOUT, under = rockProbe(rocks, heightAt), out = [];
+export function lineTrouble(t, rocks, lat, { heightAt, s0, s1, lim = SCOUT.LIM, shift = 0, probe = null } = {}) {
+  const { TRACK, AXLE, CLEAR, BELLY } = SCOUT, under = probe ?? rockProbe(rocks, heightAt), out = [];
   const at = (s, o) => { const p = pathPoint(t, s), l = lat(s) + o + shift; return under(p.x - p.tz * l, p.z + p.tx * l); };
   for (let s = s0; s <= s1; s += 0.5) {
     let both = 0;
@@ -181,15 +182,15 @@ export function lineTrouble(t, rocks, lat, { heightAt, s0, s1, lim = SCOUT.LIM, 
 // pass. Records the result on t.scout ({ walls, hangs, trimmed, left: trouble still on the line });
 // returns the line (lat per metre).
 const FIXED_KINDS = new Set(['slab', 'ledge', 'fin', 'wedge', 'chock', 'block', 'dome', 'wall', 'undercut', 'log']);
-export function scoutRepair(t, rocks, opts, rounds = 4) {
+export function scoutRepair(t, rocks, opts, rounds = 3) {
   const { heightAt } = opts;
   let arr = null, line = null, trouble = [];
-  const trimmed = new Set();
+  const trimmed = new Set(), probe = rockProbe(rocks, heightAt); // (one probe: a trimmed rock's new footprint is read live)
   for (let k = 0; k <= rounds; k++) {
-    line = scoutLine(t, rocks, opts);
+    line = scoutLine(t, rocks, { ...opts, probe });
     arr = lineArray(t, line);
     const lat = (q) => { const f = clamp(q, 0, arr.length - 1), i = Math.min(arr.length - 2, Math.floor(f)); return lerp(arr[i], arr[i + 1], f - i); };
-    trouble = [-0.35, 0, 0.35].flatMap((shift) => lineTrouble(t, rocks, lat, { heightAt, s0: opts.s0 + 2, s1: opts.s1 - 2, shift })); // (a driver's steering is good to a third of a metre either way)
+    trouble = [-0.35, 0, 0.35].flatMap((shift) => lineTrouble(t, rocks, lat, { heightAt, s0: opts.s0 + 2, s1: opts.s1 - 2, shift, probe })); // (a driver's steering is good to a third of a metre either way)
     if (k === rounds) break;
     let n = 0;
     for (const tr of trouble) {

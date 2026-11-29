@@ -1,6 +1,6 @@
 // The Gauntlet: a physics and driving test course. The truck spawns at the foot of ONE long
 // rock-crawling trail that climbs a mountainside in three switchback legs and gets steadily
-// harder, stage by stage, from a gentle two-track to the Waterfall, then tops out on a summit
+// harder, stage by stage, from a gentle two-track to the Chockstone Chimney, then tops out on a summit
 // pad. A graded bypass track runs alongside with a spur into every stage gate, so a stage can
 // be skipped, retried or escaped. Everything is seeded: the same course every load.
 // Three separate side courses share the map (Broken Slab, Camber Ridge, Cobble Gully): they live in
@@ -115,7 +115,7 @@ const RELIEF = [
   /* 8 Bog & Ford   */ { lumps: 0.1, ruts: 0.1, embed: { every: 2.0, size: [0.35, 0.8], proud: [0.08, 0.16] }, rubble: 2.6 },
   /* 9 Notches      */ { lumps: 0.22, holes: [6, 0.4, 0.19, 1.0], embed: { every: 0.95, size: [0.45, 1.2], proud: [0.14, 0.3] }, rubble: 1.8 },
   /* 10 Garden II   */ { lumps: 0.24, holes: [5, 0.45, 0.22, 1.1], embed: { every: 0.75, size: [0.5, 1.25], proud: [0.16, 0.32] }, rubble: 1.6 },
-  /* 11 Waterfall   */ { lumps: 0.06, embed: { every: 2.4, size: [0.35, 0.8], proud: [0.08, 0.18] }, rubble: 1.8 },
+  /* 11 Chimney     */ { lumps: 0.06, embed: { every: 2.4, size: [0.35, 0.8], proud: [0.08, 0.18] }, rubble: 1.8 },
   /* 12 Summit      */ { lumps: 0.04 },
 ];
 STAGE_DEFS.forEach((d, i) => { d.relief = RELIEF[i]; });
