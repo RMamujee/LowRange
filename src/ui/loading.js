@@ -27,7 +27,7 @@ const TIPS = [
   'Air down with [ (or T) for grip on rock and sand; ] airs back up, even on the move.',
   'Lock the diffs before the ledge, not on it.',
   '4-Low, first gear, feather the throttle.',
-  'Backspace repairs you where you stand.',
+  'Backspace takes you back to the start of your crawl, fully repaired.',
   'Arrow Up / Down (or the mouse wheel) shifts gears.',
   'Hold Shift for a gentle crawl throttle.',
   'Put the tyres on the rocks, not between them.',
