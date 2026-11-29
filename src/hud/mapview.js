@@ -154,7 +154,7 @@ export class Waypoints {
 // The player: a red arrowhead (lit left half), ink outline, then a 1 px cream halo so the outline
 // still reads on dark rock and black trails; red stands off every ground colour the maps use.
 function arrowSprite(size) {
-  const f = mk(size + 2, size + 2), c = (size + 1) / 2;
+  const f = mk(size + 2, size + 2, true), c = (size + 1) / 2; // (read back twice: the halo, then spriteFrom)
   shape(f.g, 2, 2, size - 1, size - 1, (x, y) => {
     const dx = x - c, t = (y - 2) / (size - 4);          // 0 tip .. 1 tail
     if (t < 0 || t > 1) return null;

@@ -61,9 +61,10 @@ export function hash(x, y, s = 0) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export function mk(w, h) {
+// read: the canvas is read back more than once (getImageData), so the browser keeps it on the CPU
+export function mk(w, h, read = false) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+  const g = cv.getContext('2d', read ? { willReadFrequently: true } : undefined); g.imageSmoothingEnabled = false;
   return { cv, g, w, h };
 }
 export const rect = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };

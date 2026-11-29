@@ -181,8 +181,10 @@ vec3 groundTex(vec2 wp, float layer) {
   // a chase camera); uTexBias (TEX_BIAS) keeps texels at least two device pixels at Sharp 1x
   float lod = log2(max(max(d.x, d.y), 1e-6)) + uTexBias;
   float k = max(floor(lod + 1.2), 0.0);
-  if (k >= ${LEVELS.toFixed(1)}) return groundFlat(layer);
-  return textureLod(uGround, vec3(uv, layer * ${LEVELS.toFixed(1)} + k), 0.0).rgb;
+  // one return (an early return here made the D3D shader compiler warn X4000 on every ground material)
+  vec3 c = groundFlat(layer);
+  if (k < ${LEVELS.toFixed(1)}) c = textureLod(uGround, vec3(uv, layer * ${LEVELS.toFixed(1)} + k), 0.0).rgb;
+  return c;
 }
 float pxHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float pxNoise(vec2 p) {
