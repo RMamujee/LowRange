@@ -34,7 +34,11 @@
 //   natural ground beside the corridor.
 // - `t.startPose` / `t.endPose`: where a run starts from each end ({ x, z, yaw, s }), inside the
 //   gate, facing into the trail, on the level gate bench.
+// - Set-piece trails (the double blacks since the 2026-11-28 rework): `crawl.pieces` instead of
+//   `crawl.cruxes`: a run of distinct, named obstacles on sculpted ground, no lanes and no
+//   transit garden. Built by src/maps/wide_setpieces.js; each piece is a crux entry here (`c.type`).
 import { clamp, smooth, lerp, pathPoint } from './common.js';
+import { pieceCruxes, setupPieces, pieceShape, pieceRocks } from './wide_setpieces.js';
 
 // Heights by rating (m above the ground). The new scale is one step up from the old one: green is
 // the old blue, blue the old black, black the old double black, double black harder than anything
@@ -73,8 +77,8 @@ export function setupWide(t, def) {
   const L = t.length, ends = def.ends ?? 13;
   const R = RATING[t.diff];
   // (a crux with neither `s` nor `at` is spread evenly with the others between the gate mouths)
-  const nC = def.cruxes.length, sLo = ends + 16, sHi = L - ends - 16;
-  const cruxes = def.cruxes.map((c, i) => {
+  const nC = def.pieces ? 0 : def.cruxes.length, sLo = ends + 16, sHi = L - ends - 16;
+  const cruxes = def.pieces ? pieceCruxes(t, def) : def.cruxes.map((c, i) => {
     const sc = c.s ?? (c.at !== undefined ? c.at * L : sLo + ((sHi - sLo) * (i + 0.5)) / nC), len = Math.min(c.len ?? 16, L - 2 * ends - 4);
     const s0 = clamp(sc - len / 2, ends + 4, L - ends - 4 - len), s1 = s0 + len;
     const parts = partsOf(c);
@@ -92,7 +96,8 @@ export function setupWide(t, def) {
     for (const c of cruxes) {
       if (!c.w) continue;
       const env = smooth(c.s0 - 12, c.s0 - 2, s) * smooth(c.s1 + 12, c.s1 + 2, s);
-      l = Math.max(l, lerp(l, c.w[0], env)); r = Math.max(r, lerp(r, c.w[1], env));
+      // (a set piece may also narrow the corridor: a squeeze, a gully)
+      if (c.narrow) { l = lerp(l, c.w[0], env); r = lerp(r, c.w[1], env); } else { l = Math.max(l, lerp(l, c.w[0], env)); r = Math.max(r, lerp(r, c.w[1], env)); }
     }
     for (const [at, wL, wR] of def.widen ?? []) { const e = bump(Math.abs(s - at * L), 26); l = Math.max(l, lerp(l, wL, e)); r = Math.max(r, lerp(r, wR, e)); }
     // the gate mouths: pinched to the trail's own width at both ends (and over def.pinch [s0, s1]
@@ -133,6 +138,7 @@ export function setupWide(t, def) {
   const pose = (s, back) => { const p = pathPoint(t, s); return { x: p.x, z: p.z, yaw: back ? Math.atan2(p.tx, p.tz) : Math.atan2(-p.tx, -p.tz), s }; };
   t.startPose = pose(7, false);
   t.endPose = pose(L - 7, true);
+  if (def.pieces) setupPieces(t);
   return t;
 }
 
@@ -145,6 +151,7 @@ export function shapeAt(t, s, lat, holeR = 1.25) {
   SH.dh = 0; SH.rock = false; SH.zone = null;
   if (!t.cruxes) return SH;
   for (const c of t.cruxes) {
+    if (c.type) { pieceShape(c, s, lat, SH); continue; }
     if (s < c.s0 - 10 || s > c.s1 + 10) continue;
     const env = smooth(c.s0 - 6, c.s0 + 1, s) * smooth(c.s1 + 6, c.s1 - 1, s);
     if (s >= c.s0 - 1 && s <= c.s1 + 1) SH.zone = c.parts[0].f;
@@ -181,6 +188,7 @@ export function shapeAt(t, s, lat, holeR = 1.25) {
 // Place every crux's rock and the transit rock between cruxes. kit: rockKit(R, heightAt).
 // env: { stepCap(g), grade(t, s), heightAt, skip(x, z) (water, roads) }
 export function wideRocks(t, kit, R, env) {
+  if (t.pieces) return pieceRocks(t, kit, R, env);
   const { shape, put, reach, ledge } = kit;
   const RT = t.rating;
   const at = (s, lat) => { const p = pathPoint(t, s); return { x: p.x - p.tz * lat, z: p.z + p.tx * lat, p, nx: -p.tz, nz: p.tx, yaw: Math.atan2(p.tx, p.tz) }; };
@@ -385,7 +393,9 @@ export function wideRocks(t, kit, R, env) {
 // Embedded relief (low rock domes sunk into the ground) over the whole corridor, mostly where the
 // wheels go; e: { every (m along), size: [across], proud: [crown above the ground] }.
 export function wideRelief(t, E, R, e, env) {
-  for (let s = 8; s < t.length - 6; s += e.every * (0.6 + R() * 0.8)) {
+  for (let s = 8; s < t.length - 6; s += e.every * (0.6 + R() * 0.8) * (t.pieces ? 1.6 : 1)) {
+    // (a set-piece trail: only in the breathers; the pieces shape their own ground and rock)
+    if (t.pieces && t.pieces.some((c) => s > c.s0 - 1 && s < c.s1 + 1)) continue;
     const w = t.halfWidthAt(s), n = Math.max(1, Math.round((w.left + w.right) / 5));
     for (let k = 0; k < n; k++) {
       const lat = lerp(-w.right + 0.6, w.left - 0.6, R());

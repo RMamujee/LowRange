@@ -1,7 +1,7 @@
 // Coralume Island (src/maps/jungle.js) by the numbers: road and crawl lengths, climbs and grades on
 // the baked ground, every junction (path ends meet the road they join with no step or drop), the
 // bridges (deck level with the road at both ends; wheel lines and a driven pass), the muddy dips (the shared
-// mud field: parked, driven), the Ember Stairs step-ups against the measured
+// mud field: parked, driven), any crawl step-ups (none since the set-piece rework) against the measured
 // climbing limit, the sea edge (deep water all round, nothing dry at the map border) and the grid
 // itself (no NaN). Exits non-zero if a limit is broken.
 // usage: node test/junglecheck.mjs
@@ -29,6 +29,7 @@ if (dryEdge) bad(`${dryEdge} border cells shallower than 2 m (the sea must be th
 // a ledge ramp under its slab is not a grade; water crossings skipped) ----
 // (the profile limits plus the surface's own relief: washboard, ruts, potholes, crawl lumps)
 const LIMIT = { paved: 0.145, dirt: 0.26, track: 0.3, sand: 0.18, green: 0.32, blue: 0.45, black: 0.48, dblack: 0.5 };
+const SETPIECE_LIMIT = 0.75; // (a 37 degree face over 3 m at most: the steepest slab, drop or bowl wall)
 const km = { paved: 0, dirt: 0, track: 0, sand: 0, crawl: 0 };
 console.log(' path                     kind     length  climb  steepest(ground)  road-vs-ground');
 for (const p of [...ROADS, ...TRAILS]) {
@@ -47,7 +48,9 @@ for (const p of [...ROADS, ...TRAILS]) {
   }
   const climb = Math.max(...p.pts.map((q) => q.h)) - Math.min(...p.pts.map((q) => q.h));
   console.log(` ${p.name.padEnd(24)} ${kind.padEnd(7)} ${p.length.toFixed(0).padStart(6)} m ${climb.toFixed(0).padStart(5)} m  ${(gmax * 100).toFixed(0).padStart(4)}% @${gAt.toFixed(0).padStart(4)}     ${p.kind === 'road' ? dev.toFixed(2) + ' @' + dAt.toFixed(0) : ''}`);
-  if (gmax > LIMIT[kind]) bad(`${p.name}: ${(gmax * 100).toFixed(0)}% at s=${gAt.toFixed(0)} is steeper than ${(LIMIT[kind] * 100).toFixed(0)}% for ${kind}`);
+  // (the set-piece trails, src/maps/wide_setpieces.js: their slab climbs, drop-offs, crests and bowls are the
+  // obstacles themselves, steeper than any graded tread by design; test/widesetpieces.mjs drives them)
+  if (gmax > (p.pieces ? SETPIECE_LIMIT : LIMIT[kind])) bad(`${p.name}: ${(gmax * 100).toFixed(0)}% at s=${gAt.toFixed(0)} is steeper than ${(LIMIT[kind] * 100).toFixed(0)}% for ${kind}`);
   if (p.kind === 'road' && Math.abs(dev) > 0.35) bad(`${p.name}: the ground strays ${dev.toFixed(2)} m from the road profile at s=${dAt.toFixed(0)}`);
   if (p.kind === 'trail') km.crawl += p.length; else km[p.surface] += p.length;
 }
@@ -99,7 +102,8 @@ for (const b of MAP.DECOR.bridges) {
   }
 }
 
-// ---- Ember Stairs: every step-up's real lip over the tread, against the Cruiser's measured limit ----
+// ---- step-ups (rocks tagged `step`: none on the island since Ember Stairs became a set-piece trail):
+// every step-up's real lip over the tread, against the Cruiser's measured limit ----
 // (test/stairgrade.mjs lc70: 0.6 m up to a 28% tread; less on steeper treads)
 const stepCap = (g) => (g <= 0.285 ? 0.6 : g < 0.33 ? 0.6 - ((g - 0.285) / 0.045) * 0.3 : 0.3);
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });

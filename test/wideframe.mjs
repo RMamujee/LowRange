@@ -2,10 +2,12 @@
 // rated trail the truck is put on it (at 40% of its length, facing along it) and the frame time
 // (requestAnimationFrame deltas, the game's own loop: physics + render), draw calls and triangles
 // are measured over 3 s. Run against a dev server (any port).
-//   CHROME=<chrome.exe> PORT=<port> [GPU=1] MAP=jungle|desert node test/wideframe.mjs [shotdir]
+//   CHROME=<chrome.exe> PORT=<port> [GPU=1] [NOVSYNC=1] MAP=jungle|desert node test/wideframe.mjs [shotdir]
 // shotdir: a driver-camera screenshot per trail (frame_<map>_<trail>.png)
 import { chromium } from 'playwright';
 const args = process.env.GPU === '1' ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=angle', '--enable-unsafe-swiftshader'];
+// NOVSYNC=1: frames as fast as they render (frame time = cost, not the display's refresh interval)
+if (process.env.NOVSYNC === '1') args.push('--disable-gpu-vsync', '--disable-frame-rate-limit');
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args });
 const page = await browser.newPage({ viewport: { width: +(process.env.W || 1600), height: +(process.env.H || 900) } });
 const errors = [];
