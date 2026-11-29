@@ -102,8 +102,8 @@ window.__props = looseProps;
 scene.traverse((o) => { if (o.name === 'tufts' || o.name === 'flowers') noOutline(o); });
 const isRace = MAP_KIND === 'race';
 const isCrawl = MAP_ID === 'crawl'; // [crawl] The Gauntlet brings its own stage gates and signs
-const crawlView = isCrawl ? buildCrawlView(scene, looseProps) : null;
-const gates = isRace ? [] : isCrawl ? crawlView.gates : mapView?.buildMarkers ? mapView.buildMarkers(scene) : buildMarkers(scene); // [start0, end0, start1, end1, ...]
+const crawlView = isCrawl ? buildCrawlView(scene, looseProps, rocks) : null;
+const gates = isRace ? [] : isCrawl ? crawlView.gates : mapView?.buildMarkers ? mapView.buildMarkers(scene, rocks) : buildMarkers(scene, rocks); // [start0, end0, start1, end1, ...]
 const raceView = isRace ? buildRaceDressing(scene) : null;
 const camClear = new CamClear({ RAPIER, world, trees, scene, groundAt: visualHeightAt }); // keeps the camera out of canopies, signs, rocks
 // distant ranges beyond the map edge (layered silhouettes, world_view.js)

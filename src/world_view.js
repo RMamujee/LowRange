@@ -182,7 +182,7 @@ function gate(path, atEnd) {
   return g;
 }
 
-export function buildMarkers(scene) {
+export function buildMarkers(scene, rocks = null) { // rocks: the map's fixed rocks, so no trail marker stands in one
   const postG = new THREE.BoxGeometry(0.12, 1.1, 0.12);
   // road edge posts: white with a red reflector
   const roadPts = [];
@@ -203,7 +203,7 @@ export function buildMarkers(scene) {
   scene.add(white, refl);
   // trail markers: one kind per trail, its rating, on posts either side of the corridor
   // (src/art/trail_markers.js; where they stand: src/trail_marks.js, shared with the maps)
-  scene.add(buildTrailMarkers({ paths: TRAILS, roads: ROADS, heightAt, skip: (x, z) => materialAt(x, z) === MAT.WATER }));
+  scene.add(buildTrailMarkers({ paths: TRAILS, roads: ROADS, heightAt, rocks, skip: (x, z) => materialAt(x, z) === MAT.WATER }));
   // signposts + gates at both trail ends
   const gates = [];
   for (const t of TRAILS) {

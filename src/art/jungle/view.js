@@ -224,10 +224,10 @@ function gate(path, atEnd) {
   banner.userData.material.name = atEnd ? 'gate-finish' : 'gate-start'; // (both faces)
   return g;
 }
-export function buildMarkers(scene) {
+export function buildMarkers(scene, rocks = null) { // rocks: the map's fixed rocks, so no trail marker stands in one
   // trail markers: one kind per trail, its rating, on posts either side of the corridor (no colliders;
   // src/art/trail_markers.js, spots from src/trail_marks.js: the corridor's half widths per side)
-  scene.add(buildTrailMarkers({ paths: TRAILS, roads: ROADS, heightAt, skip: (x, z) => MAP.materialAt(x, z) === MAT.WATER }));
+  scene.add(buildTrailMarkers({ paths: TRAILS, roads: ROADS, heightAt, rocks, skip: (x, z) => MAP.materialAt(x, z) === MAT.WATER }));
   // gates + signposts at both trail ends (order: start0, end0, start1, end1, ... as main.js expects)
   const gates = [];
   for (const t of TRAILS) for (const atEnd of [false, true]) {

@@ -226,9 +226,9 @@ const dressingRoot = mapView?.buildDressing ? mapView.buildDressing(trees, { sce
 dressingRoot.traverse((o) => { if (o.name === 'trees_jungle') for (const c of [...o.children]) { if (c.isMesh) o.remove(c); else c.visible = true; } });
 const markerScene = new THREE.Group();
 if (T.MAP_KIND === 'race') (await import('../../src/race_view.js')).buildRaceDressing(markerScene);
-else if (MAP_ID === 'crawl') (await import('../../src/crawl_view.js')).buildCrawlView(markerScene, null);
-else if (mapView?.buildMarkers) mapView.buildMarkers(markerScene);
-else WV.buildMarkers(markerScene);
+else if (MAP_ID === 'crawl') (await import('../../src/crawl_view.js')).buildCrawlView(markerScene, null, rocks);
+else if (mapView?.buildMarkers) mapView.buildMarkers(markerScene, rocks);
+else WV.buildMarkers(markerScene, rocks);
 // structures: Coralume Island's bridges / dock / huts / lookout / lighthouse / road paint, the desert camp
 const structures = new THREE.Group();
 for (const c of [...markerScene.children]) if (c.name === 'structures') structures.add(c);

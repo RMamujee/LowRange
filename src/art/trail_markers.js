@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DIFF } from '../maps/common.js';
-import { allMarkerSpots } from '../trail_marks.js';
+import { allMarkerSpots, rockClear } from '../trail_marks.js';
 
 const POST_H = 1.3, PLATE = 0.24; // plate "radius" (m): the symbol is about 0.45 m across (two diamonds 0.9 m)
 const RIM = 1.22;                  // rim: the symbol's shape grown by this
@@ -30,10 +30,12 @@ function plateGeo(diff, r, z) {
 
 // paths: the rated trails / courses to mark (each with pts, length, diff and a width); roads: paths
 // markers must keep off; heightAt(x, z): the ground the posts stand on; skip(x, z) / skipS(t, s): spots
-// / stations to leave out (src/trail_marks.js markerSpots)
-export function buildTrailMarkers({ paths, roads = [], heightAt, skip = null, skipS = null, spots = null }) {
+// / stations to leave out (src/trail_marks.js markerSpots); rocks: the map's fixed rocks, so no post
+// stands inside one (a spot in a rock moves out from the corridor or along the trail)
+export function buildTrailMarkers({ paths, roads = [], heightAt, skip = null, skipS = null, spots = null, rocks = null }) {
   const root = new THREE.Group(); root.name = 'trail-markers';
-  const per = spots ?? allMarkerSpots(paths.filter((t) => DIFF[t.diff]), { roads, skip, skipS });
+  const clear = rocks ? rockClear(rocks, heightAt) : null;
+  const per = spots ?? allMarkerSpots(paths.filter((t) => DIFF[t.diff]), { roads, skip, skipS, clear });
   const byDiff = {};
   for (const { t, spots: S } of per) for (const sp of S) (byDiff[t.diff] ||= []).push(sp);
   const all = Object.values(byDiff).flat();

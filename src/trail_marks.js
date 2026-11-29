@@ -92,25 +92,81 @@ export function treadIndex(paths) {
 // The marker spots of one trail: [{ x, z, s, side (+1 on the +lat side), yaw (the plate faces along
 // the trail) }]. others(x, z): true where the spot would stand on another path (treadIndex);
 // skip(x, z): any other reason to leave a spot out (water, ...); skipS(t, s): a station to leave out
-// (a gate mid-trail, a bench)
-export function markerSpots(t, { others = null, skip = null, skipS = null, mk = MARK } = {}) {
+// (a gate mid-trail, a bench); clear(x, z): false where a post would stand inside a rock: the post
+// then moves out from the corridor (never in) or a little along the trail, else that side is dropped
+// (a plain spot on another path's tread or in water is still just dropped)
+// (without clear, the spots are exactly the plain ones: the park keeps its rock off them)
+export const SLIDE = [[0, 0], [0.5, 0], [1, 0], [1.6, 0], [0, 1.2], [0, -1.2], [2.4, 0], [1, 1.2], [1, -1.2], [3.4, 0], [0, 2.4], [0, -2.4], [2.4, 2.4], [2.4, -2.4]];
+export function markerSpots(t, { others = null, skip = null, skipS = null, clear = null, mk = MARK } = {}) {
   const out = [];
   for (const s of markerStations(t, mk)) {
     if (skipS && skipS(t, s)) continue;
-    const p = pathPoint(t, s), w = halfWidths(t, s);
     for (const side of [1, -1]) {
-      const off = side * ((side > 0 ? w.pos : w.neg) + mk.gap);
-      const x = p.x - p.tz * off, z = p.z + p.tx * off;
-      if (others && others(x, z, 0.8)) continue;
-      if (skip && skip(x, z)) continue;
-      out.push({ x, z, s, side, yaw: heading(p) });
+      for (const [out2, ds] of clear ? SLIDE : [[0, 0]]) {
+        const s2 = Math.max(0, Math.min(t.length, s + ds)), p = pathPoint(t, s2), w = halfWidths(t, s2);
+        const off = side * ((side > 0 ? w.pos : w.neg) + mk.gap + out2);
+        const x = p.x - p.tz * off, z = p.z + p.tx * off;
+        const off2 = (others && others(x, z, 0.8)) || (skip && skip(x, z));
+        if (off2 && !out2 && !ds) break; // the plain spot on another path or in water: dropped, as always
+        if (off2 || (clear && !clear(x, z))) continue;
+        out.push({ x, z, s: s2, side, yaw: heading(p) });
+        break;
+      }
     }
   }
   return out;
 }
 
 // All the spots of a map's rated paths (trails and side courses), by path.
-export function allMarkerSpots(paths, { roads = [], skip = null, skipS = null } = {}) {
+export function allMarkerSpots(paths, { roads = [], skip = null, skipS = null, clear = null } = {}) {
   const others = treadIndex([...roads, ...paths]);
-  return paths.map((t) => ({ t, spots: markerSpots(t, { others: (x, z, m) => others(x, z, m, t), skip, skipS }) }));
+  return paths.map((t) => ({ t, spots: markerSpots(t, { others: (x, z, m) => others(x, z, m, t), skip, skipS, clear }) }));
+}
+
+// clear(x, z) for markerSpots from a map's fixed rocks ({ x, z, y, rotY, pts }): false where a rock's
+// footprint (its hull, grown by the post's half width) holds the spot and the rock stands more than
+// 0.12 m above the ground there (embedded relief barely proud of the ground does not count)
+export function rockClear(rocks, heightAt) {
+  const cell = 8, grid = new Map(), key = (i, j) => i * 100003 + j;
+  for (const r of rocks) {
+    if (r.overhead) continue; // (an arch's span: a post may stand under it)
+    const c = Math.cos(r.rotY ?? 0), sn = Math.sin(r.rotY ?? 0), P = [];
+    let reach = 0, top = -Infinity;
+    for (let i = 0; i < r.pts.length; i += 3) {
+      const px = r.pts[i], pz = r.pts[i + 2];
+      P.push([r.x + px * c + pz * sn, r.z - px * sn + pz * c]); reach = Math.max(reach, Math.hypot(px, pz)); top = Math.max(top, r.y + r.pts[i + 1]);
+    }
+    if (top < heightAt(r.x, r.z) + 0.12) continue;
+    const rec = { x: r.x, z: r.z, reach: reach + 0.1, top, hull: hull2(P) };
+    for (let i = Math.floor((r.x - rec.reach) / cell); i <= Math.floor((r.x + rec.reach) / cell); i++) for (let j = Math.floor((r.z - rec.reach) / cell); j <= Math.floor((r.z + rec.reach) / cell); j++) {
+      const k = key(i, j); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(rec);
+    }
+  }
+  return (x, z) => {
+    const g = heightAt(x, z);
+    for (const r of grid.get(key(Math.floor(x / cell), Math.floor(z / cell))) ?? []) {
+      if (Math.hypot(x - r.x, z - r.z) > r.reach || r.top < g + 0.12) continue;
+      if (hullDist(r.hull, x, z) < 0.1) return false;
+    }
+    return true;
+  };
+}
+function hull2(P) {
+  const p = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo.at(-2), lo.at(-1), q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.reverse()) { while (up.length >= 2 && cr(up.at(-2), up.at(-1), q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+// 0 inside the hull, else the distance to it
+function hullDist(H, x, z) {
+  let inside = H.length >= 3, d = Infinity;
+  for (let i = 0; i < H.length; i++) {
+    const a = H[i], b = H[(i + 1) % H.length], ex = b[0] - a[0], ez = b[1] - a[1];
+    if (ex * (z - a[1]) - ez * (x - a[0]) < 0) inside = false;
+    const L2 = ex * ex + ez * ez || 1, k = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / L2));
+    d = Math.min(d, Math.hypot(x - a[0] - ex * k, z - a[1] - ez * k));
+  }
+  return inside ? 0 : d;
 }

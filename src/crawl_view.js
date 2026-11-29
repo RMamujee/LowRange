@@ -44,7 +44,7 @@ function gateArch(s, width, diff, faceOpts, t = TRAILS[0]) {
   return g;
 }
 
-export function buildCrawlView(scene, looseProps) {
+export function buildCrawlView(scene, looseProps, rocks = null) { // rocks: the map's fixed rocks, so no trail marker stands in one
   const t = TRAILS[0], STAGES = MAP.STAGES;
   const root = new THREE.Group(); root.name = 'crawl';
   const m4 = new THREE.Matrix4();
@@ -67,7 +67,7 @@ export function buildCrawlView(scene, looseProps) {
   // ---- trail markers: The Gauntlet and every side course, each one kind, its own rating, either
   // side of its corridor (src/art/trail_markers.js); none at a gate (its posts stand there) ----
   const nearGate = (path, s) => { const L = path.stages.at(-1); return path.stages.some((q) => Math.abs(s - q.gateS) < 4.5) || ((L.summit || L.finish) && s > L.s0 - 2); };
-  root.add(buildTrailMarkers({ paths: [t, ...COURSES], roads: ROADS, heightAt, skipS: nearGate, skip: (x, z) => MAP.materialAt(x, z) === MAT.WATER }));
+  root.add(buildTrailMarkers({ paths: [t, ...COURSES], roads: ROADS, heightAt, rocks, skipS: nearGate, skip: (x, z) => MAP.materialAt(x, z) === MAT.WATER }));
   // ---- bypass track edge posts: white with a red reflector ----
   const road = ROADS[0], roadPts = [];
   for (let s = 10; s < road.length - 10; s += 18) {
