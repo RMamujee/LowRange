@@ -72,8 +72,29 @@ export const px = (g, x, y, c) => { g.fillStyle = c; g.fillRect(x, y, 1, 1); };
 // 1px outline box (no fill)
 export function box(g, x, y, w, h, c) { rect(g, x, y, w, 1, c); rect(g, x, y + h - 1, w, 1, c); rect(g, x, y, 1, h, c); rect(g, x + w - 1, y, 1, h, c); }
 
+// Boards, parchment and plates are drawn a pixel at a time (one fillRect and one fillStyle per
+// pixel: about 65,000 calls for the driving HUD), and the HUD redraws them 30 times a second, which
+// cost 10-70 ms a frame on slower machines. Their pixels depend only on the size and seed, never on
+// where they go, so each is drawn once into a small canvas and copied with drawImage after that: the
+// same pixels (opaque, integer position, no scaling). Odd calls (fractional position or size) draw
+// directly as before. The cache is cleared if many sizes pile up (toasts come in many widths).
+const bgCache = new Map();
+function cachedDraw(g, x, y, w, h, key, draw) {
+  if (!(Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(w) && Number.isInteger(h)) || w <= 0 || h <= 0 || typeof document === 'undefined') { draw(g, x, y); return; }
+  let cv = bgCache.get(key);
+  if (!cv) {
+    if (bgCache.size > 96) bgCache.clear();
+    const f = mk(w, h); draw(f.g, 0, 0); cv = f.cv; bgCache.set(key, cv);
+  }
+  g.drawImage(cv, x, y);
+}
+export const _bgCache = bgCache; // (tests)
+
 // Wooden board: dark outline, lit top edge, horizontal planks with seams, grain and nail heads.
 export function board(g, x, y, w, h, { seed = 1, plankH = 9, nails = true } = {}) {
+  cachedDraw(g, x, y, w, h, `b${w},${h},${seed},${plankH},${nails}`, (c, x0, y0) => boardPixels(c, x0, y0, w, h, seed, plankH, nails));
+}
+export function boardPixels(g, x, y, w, h, seed = 1, plankH = 9, nails = true) {
   rect(g, x, y, w, h, P.ol);
   for (let j = 1; j < h - 1; j++) {
     const k = (j - 1) % plankH, seam = k === plankH - 1 && j < h - 3;
@@ -95,6 +116,9 @@ export function board(g, x, y, w, h, { seed = 1, plankH = 9, nails = true } = {}
 
 // Parchment card with a darker edge and a soft inner shade along the bottom/right.
 export function paper(g, x, y, w, h, seed = 3) {
+  cachedDraw(g, x, y, w, h, `p${w},${h},${seed}`, (c, x0, y0) => paperPixels(c, x0, y0, w, h, seed));
+}
+export function paperPixels(g, x, y, w, h, seed = 3) {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const edge = i === 0 || j === 0 || i === w - 1 || j === h - 1;
     let c = edge ? P.paperEdge : P.paper;
@@ -114,6 +138,9 @@ export function inset(g, x, y, w, h, fill = P.m1) {
 
 // Brushed metal plate with bevel and corner screws.
 export function plate(g, x, y, w, h, { screws = true } = {}) {
+  cachedDraw(g, x, y, w, h, `m${w},${h},${screws}`, (c, x0, y0) => platePixels(c, x0, y0, w, h, screws));
+}
+export function platePixels(g, x, y, w, h, screws = true) {
   rect(g, x, y, w, h, P.ol);
   for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
     let c = P.m3;

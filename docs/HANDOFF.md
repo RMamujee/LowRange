@@ -107,6 +107,43 @@ Nine branches were merged into `integration` (audio, bug fixes, rear lamps, clut
 
 Screenshots: `docs/previews/integration_before_*` / `integration_after_*` (the left boards and the right boards at 1366x768, the whole HUD at 800x500 and 150%).
 
+## Frame rate on slower machines (2026-11-28)
+
+A tester found the live game "very laggy" (choppy, probably a laptop). Profiled with `test/perfprofile.mjs` (production build, every map, driving, real GPU and SwiftShader, CDP CPU throttling 4x / 6x, device pixel ratio 2 and 3840x2160). Every number below is from this desktop while other agents' simulations kept the CPU at 100%, so absolute values are inflated and noisy (two identical runs differed by up to 30%); the before / after gaps are far larger than that.
+
+**What made it lag (measured, High, 1600x900):**
+- **The HUD's wooden boards and parchment were drawn a pixel at a time, 30 times a second**: one `fillRect` and one `fillStyle` per pixel, about 65,000 canvas calls per redraw. 56-82 ms per frame of the ~100-110 ms frame on every map, at every resolution (it is canvas-call bound, not pixel bound). On a GPU-accelerated 2D canvas each call is a command to the GPU process, so slower CPUs suffer most. That alone held every map at about 9 fps here.
+- **Rapier's JS `World.step()` bookkeeping**: after each solve it walks every collider and body handle through a WASM -> JS callback and builds an array of all of them, to notice objects created inside the step (none are). Cost grows with the map's collider count (race 660, park 1,800, crawl 2,650, desert 3,000, jungle 5,600): a vehicle step went 0.64-1.85 ms -> 0.51-0.78 ms with it skipped (`test/leanstep.mjs`), and it was about half of the 35-85 MB/s of garbage (GC pauses).
+- **The physics catch-up turned that into slow motion and judder**: 200 Hz fixed steps, at most 10 per frame (the 0.05 s dt clamp; `MAX_STEPS` 12 is never reached). With frames at ~100 ms every frame ran the full 10 steps and the game ran at 0.45x speed. When a step costs more than 5 ms (4x / 6x CPU throttle here: 5-13 ms a step) no frame rate can keep up: it is capped at 10 steps and runs in slow motion (0.16-0.46x).
+- **A frozen truck after a slow load**: a rAF timestamp can be earlier than a `performance.now()` taken just before it; on a slow CPU the first frames gave a negative dt, the physics accumulator went below zero and the truck did not move for 10+ seconds (8 of the 10 runs at 4x / 6x before: 0 physics steps in 14 s of driving input; the other two crawled at 0.05x / 0.13x).
+- **GPU side (not the problem on this desktop, likely on integrated graphics)**: at HD 1x the scene is drawn at native resolution up to about 1,620 rows with 4x MSAA into a half-float target, then a full-screen outline pass and a blit. On SwiftShader (a fill-rate bound software GPU) MSAA is half the frame (1920x1080: 1,342 ms -> 714 ms without it, 342 ms at pixel scale 2). The pixel pipeline already caps the internal resolution by rows (scale = round(rows / 1080)), so a 4K screen or a DPR-2 laptop at 1600x900 CSS renders 1920x1080 / 1600x900, not 4x the pixels. Draw calls 350-870 per frame (The Gauntlet most), about a quarter of them the shadow pass.
+
+**What changed:**
+- `src/hud/px.js`: `board()`, `paper()`, `plate()` draw once into a cached canvas per size / seed and are copied with `drawImage` (integer positions; anything else draws as before). Identical pixels (`test/hudcache.mjs`: 40 cases, GPU and software canvas); the driving HUD's backgrounds 86 ms -> 2.3 ms per redraw.
+- `src/physics_step.js` `leanStep(world)` (installed in `main.js`): `world.step()` runs the same pipeline call without the bookkeeping. `test/leanstep.mjs` drives every rig on every map (throttle, steering, gears, braking, a body added and removed, a respawn) in separate processes, stock and lean: identical bit for bit in all 10 cases where the stock run itself repeats; in the other 5 Rapier's compat build is not bit-repeatable from process to process even stock vs stock (end positions agree to under 1 mm), and the lean run sits as close. Bodies and colliders created or removed through `world.create*` / `world.remove*` map themselves, so nothing relies on the per-step pass; `world.syncHandles()` runs it on demand.
+- `src/main.js`: dt is clamped to 0 .. 0.05 s (the frozen-truck fix). The step cap is unchanged (10 per frame).
+- Graphics quality, `src/gfx/quality.js` + `src/settings.js`: Settings > Graphics is now **Auto** (default) / Low / Medium / High, saved as before. A ladder of rungs: High (full look), High without MSAA, Medium (pixel scale +1, fog / far 0.85 / 0.8), Low (+1, shadow map 1024, fog / far 0.7 / 0.6, no bold near outline, effects 0.45), Low +2, and Lowest (+2, no sun shadows: saves the shadow pass, a quarter of the draw calls). Fixed choices: High = rung 0, Medium = 2, Low = 3. Auto starts on High (or where it last settled, `lowrange.quality.auto.v1`), steps down after two 1 s windows with a median over 21 ms (two rungs at once over 34 ms), keeps a step only if the next two windows are at least 10% faster (else it goes back and holds that rung 60 s, doubling to 600 s: a CPU-bound machine keeps the full picture), and tries a rung up after 8 s of frames under 17.5 ms (median) / 20 ms (p90), the wait doubling to 300 s each time a rung fails again within 12 s. Paused, menu, settings open and hidden-tab frames do not count. A software renderer (SwiftShader / llvmpipe / Basic Render) starts Auto on Lowest. Saves from before Auto stored every key, so their `quality: 'high'` was the old default: it moves to Auto once (`qv: 2` marks newer saves); a saved Low / Medium is kept. The settings row shows Auto's current tier. Effects density (`src/fx/tyre_fx.js` via `main.js`) and the jungle's LOD / density read `qualityLevel()` (the tier in use). `window.__setRung(i | null)` pins a rung (tests, screenshots).
+- On a good machine at the default nothing looks different: Auto stays on High (High's settings are the old defaults exactly) unless frames are slow.
+
+**Before / after** (`test/perfprofile.mjs`, High, real GPU, 1600x900 unless noted; fps, median / p95 frame ms, sim = simulated time / wall time):
+
+| Map | 1x CPU before | 1x after | DPR 2 after | 3840x2160 after | 4x CPU before | 4x after | 6x after |
+|---|---|---|---|---|---|---|---|
+| Trail Park | 9.0 fps, 110 / 156, sim 0.45 | 62 fps, 15.6 / 30.4, sim 1 | 72 fps, 13.3 / 26.9 | 77 fps, 12.2 / 23.5 | 7.9 fps, sim 0.05 | 6.1 fps, sim 0.30 | 3.7 fps, sim 0.18 |
+| Race Track | 9.1 fps, 108 / 148 | 108 fps, 9.0 / 12.9 | 65 fps, 15.0 / 30.9 | 73 fps, 13.0 / 29.8 | 4.1 fps, sim 0.13 | 6.7 fps, sim 0.34 | 3.9 fps, sim 0.19 |
+| The Gauntlet | 8.9 fps, 113 / 154 | 45 fps, 22.6 / 31.2 | 41 fps, 24.5 / 32.1 | 46 fps, 21.7 / 30.8 | frozen | 4.5 fps, sim 0.23 | 3.3 fps, sim 0.16 |
+| Coralume Island | 9.9 fps, 100 / 150 | 72 fps, 13.4 / 21.1 | 74 fps, 13.2 / 17.3 | 72 fps, 13.5 / 17.8 | frozen | 6.2 fps, sim 0.30 | 4.2 fps, sim 0.21 |
+| Sunfall Basin | 9.4 fps, 102 / 153 | 93 fps, 10.5 / 14.6 | 98 fps, 10.1 / 13.9 | 75 fps, 12.9 / 18.1 | frozen | 9.1 fps, sim 0.46 | 5.4 fps, sim 0.27 |
+
+Before, DPR 2 and 3840x2160 were the same as 1x (9.0-12.5 fps: the HUD, not pixels). **Auto** (the new default), same runs: at 1x, DPR 2 and 3840x2160 it stayed on High on every map (57-94 fps); at 4x CPU it settled on Medium (park, race, jungle, desert: 6.3-7.8 fps, sim 0.31-0.39) or Lowest (Gauntlet: 5.7 fps), barely better than High there because the CPU, not the GPU, is the limit. **No hardware acceleration** (SwiftShader, 1280x720): before 1.2-1.3 fps with the truck frozen; after, Auto starts on Lowest: 6.6-6.8 fps, sim 0.12-0.16 (render 134-139 ms: software vertex work on ~1 M triangles). Still not playable that way. Per frame at 1x after: physics 1.7-6.5 ms (2-4.5 steps), render submit 6-12 ms, HUD 0.5-1.3 ms. Load: 4-11 s to a drivable truck here, 5.2-5.3 MB transferred (the 4.3 MB Rapier chunk is 1.7 MB gzipped), unchanged.
+
+**Still slow / next:**
+- At 4x / 6x CPU throttle (a CPU several times slower than this one) the physics alone takes more than real time (5-13 ms per 5 ms step) and the game runs in slow motion at 3-9 fps whatever the graphics. Only cheaper physics steps can fix that: the drivetrain / tyre solve (`solveBoxed` allocates its matrices every step: about 7 MB/s of garbage) and Rapier's per-call wrapper objects are next; both need the bit-identity check `test/leanstep.mjs` does.
+- Render submit is the bulk of the CPU frame after the fixes: 350-870 draw calls. The Gauntlet is the worst (700-870; 45 fps here). The big wins without a visual change: chunk the merged rock mesh (`buildRocks` in `src/world_view.js` makes one mesh for the whole map, so it is never frustum-culled and every rock is drawn twice a frame, main pass and shadow pass; rocks added by the map work land in the same mesh: no extra draw calls, but more triangles), merge the trail markers' and signs' small meshes (about 180 on Trail Park), and the mud surface chunks (87 on Trail Park).
+- Garbage is still 30-65 MB/s (12-20 minor GCs per 10 s): Rapier `translation()` / `linvel()` objects, the drivetrain solve, three.js uniform uploads.
+
+Tools: `test/perfprofile.mjs` (profile; `CHROME=... PORT=... [GPU=1] node test/perfprofile.mjs [maps] [variants]`), `test/gpubench.mjs` (pipeline cost per rung), `test/quality.mjs` (governor, node), `test/qualitybrowser.mjs` (settings in the game), `test/hudcache.mjs`, `test/leanstep.mjs`.
+
 ## HD loading screen (2026-11-28)
 
 The loading / title screen art is HD now (it was 480x270, integer-scaled with hard pixels).
@@ -509,7 +546,7 @@ Backspace no longer repairs in place. It puts a new, fully repaired truck (uprig
 - The posts have no collider; the line bends over one crest only; no snatch strap or rear winch.
 - With an R-steer lamp (no rig has rear steer today) the cluster's lamp strip would run into the buttons (lamps end at x 186 against the buttons at 160).
 - The Rally Sedan does not finish Boulder Alley or Widowmaker Falls on the easy line (stuck at 72 m and 41 m); Coralume Island's Basalt Garden and Ember Stairs stop the trucks on the autopilot (see *Cruiser and Pickup bumpers*).
-- Load time and frame cost with the wide corridors' rock counts were measured on a desktop GPU only; the laptop needs a check (checklist).
+- Load time and frame cost with the wide corridors' rock counts were measured on a desktop GPU only; the laptop needs a check (checklist). Frame rate on slower machines was profiled and the big causes fixed on 2026-11-28 (see *Frame rate on slower machines*); a real laptop with integrated graphics still needs a playtest, and CPUs several times slower than a desktop still run the physics in slow motion.
 
 ## Playtest checklist (by feature)
 
@@ -727,6 +764,8 @@ node test/view.mjs && node test/garage.mjs && node test/brake.mjs && node test/c
 node test/mud.mjs                               # deformable mud: sinkage, ruts, digging, crossing Bog Run, parked in the bog
 node test/tyrepressure.mjs                      # tyre pressure: rates, old ends exact, rock / mud / sand / speed effects, bead, saving (~10 min)
 node test/winch.mjs && node test/recovery_points.mjs   # winch physics and rules; recovery points on every map (a few minutes)
+node test/quality.mjs && node test/leanstep.mjs # Auto graphics governor; lean physics step = stock step, bit for bit (~10 min)
+CHROME=<chromium.exe> PORT=<port> node test/qualitybrowser.mjs   # Settings > Graphics in the game (also test/hudcache.mjs on a dev server)
 node test/hudlayout.mjs                         # HUD layout maths: no board off-screen / overlapping at any window size, common sizes unchanged
 CHROME=<chromium.exe> PORT=5199 node test/hudfit.mjs [shotdir]   # same in the browser: 3 maps x size matrix x 100/125/150% scaling (slow)
 CHROME=<chromium.exe> PORT=5199 node test/mapshots.mjs <outdir> [maps] [WxH@dpr,...]   # HUD + minimap + big map at every zoom + spawn list, for legibility checks

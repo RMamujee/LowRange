@@ -204,6 +204,13 @@ export class PixelPipeline {
   // screen, in proportion on others, so a game pixel is about the same physical size everywhere
   setPixelSize(n) { this.pixelSize = n; this.resize(); }
   resize() { this.setSize(this.cssW || innerWidth, this.cssH || innerHeight, this.updateStyle); }
+  // graphics quality (settings.js, src/gfx/quality.js): MSAA at pixel scale 1, extra pixel scale on top of
+  // the pixel size, the bold near outline. Defaults (true, 0, true) are the full look.
+  setQuality({ msaa = true, up = 0, thick = true } = {}) {
+    const changed = this.msaa !== msaa || (this.scaleUp || 0) !== up;
+    this.msaa = msaa; this.scaleUp = up; this.thick = thick;
+    if (changed && this.cssW) this.resize();
+  }
 
   setSize(cssW, cssH, updateStyle = true) {
     this.cssW = cssW; this.cssH = cssH; this.updateStyle = updateStyle;
@@ -216,6 +223,7 @@ export class PixelPipeline {
     if (cv.width !== dw || cv.height !== dh) r.setSize(dw, dh, false);
     else r.setViewport(0, 0, dw, dh);
     this.scale = this.pixelSize ? Math.max(1, Math.round((dh * this.pixelSize) / 1080)) : Math.max(1, Math.round(dh / this.pixelHeight));
+    this.scale += this.scaleUp || 0; // graphics quality (src/gfx/quality.js): bigger game pixels, fewer to shade
     this.w = Math.ceil(dw / this.scale); this.h = Math.ceil(dh / this.scale);
     // HD at Sharp 1x: the scene is drawn at native resolution, so geometry edges get 4x
     // multisampling (as HD-2D does: silhouettes anti-aliased, textures still crisp nearest-sampled
@@ -248,7 +256,8 @@ export class PixelPipeline {
     // bold near outlines only when game pixels are fine (over 400 rows); chunky pixels are bold enough.
     // At HD 1x a one-pixel line is half the width it is at Fine 2x, so the two-pixel line reaches
     // much further out and its inner pixel is firmer: about the same weight of line on screen
-    if (this.scale === 1 && this.h > 700) u.uThick.value.set(90, 0.8);
+    if (this.thick === false) u.uThick.value.set(0, 0.5);
+    else if (this.scale === 1 && this.h > 700) u.uThick.value.set(90, 0.8);
     else u.uThick.value.set(this.h > 400 ? 24 : 0, 0.5);
     u.uGrade.value.set(GRADE.brightness, GRADE.contrast, GRADE.saturation);
     u.uKnee.value.set(GRADE.knee, GRADE.lift, this.vignette ?? GRADE.vignette);
