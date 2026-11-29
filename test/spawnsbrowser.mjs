@@ -80,9 +80,12 @@ for (const map of which === 'all' ? ['park', 'crawl', 'race'] : [which]) {
   await page.mouse.move(5, 5);
   // ---- waypoints still work alongside the signposts: click empty map, right-click removes
   await page.evaluate(() => window.__game.hud.waypoints.clear());
-  const empty = await page.evaluate(() => { // a spot far from every spawn point and the truck
-    const g = window.__game, p = g.car.chassis.translation();
-    for (let r = 30; r < 160; r += 10) for (let a = 0; a < 6.28; a += 0.4) { const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (Math.abs(x) < 170 && Math.abs(z) < 170 && g.spawns.every((s) => Math.hypot(s.x - x, s.z - z) > 30)) return [x, z]; }
+  const empty = await page.evaluate(() => { // a spot far from every spawn point and the truck, in view and off every
+    // signpost and label on the map (a signpost is 11 x 19 px: on the 640 m Trail Park at the first zoom that is
+    // about 25 x 40 m of ground, so "30 m from a spawn point" could still land on one and open its prompt)
+    const g = window.__game, p = g.car.chassis.translation(), m = g.hud.debug().map, f = m.frame();
+    const free = (x, z) => { const [vx, vy] = m.toView(f, x, z); return vx > m.mx + 8 && vy > m.my + 8 && vx < m.mx + m.VW - 8 && vy < m.my + m.VH - 8 && ![...m.hits, ...m.markerHits].some((h) => vx >= h.x - 3 && vy >= h.y - 3 && vx < h.x + h.w + 3 && vy < h.y + h.h + 3); };
+    for (let r = 30; r < 300; r += 10) for (let a = 0; a < 6.28; a += 0.4) { const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; if (g.spawns.every((s) => Math.hypot(s.x - x, s.z - z) > 30) && free(x, z)) return [x, z]; }
     return [0, 0];
   });
   await clickWorld(page, empty[0], empty[1]);
