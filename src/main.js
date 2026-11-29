@@ -27,13 +27,15 @@ import { RespawnPlan, trailStart } from './respawn.js'; // [respawn] Backspace: 
 import { CamClear } from './cam_clear.js';
 import { materialAt } from './terrain.js'; // [tyre fx]
 import { surfaceAt } from './terrain.js'; // [jungle] trucks are placed on the top surface (a bridge deck, not the creek under it)
-import { getSettings } from './settings.js'; // [tyre fx]
+import { qualityLevel, qualityFrame, qualityState } from './settings.js'; // [tyre fx] effects density follows the graphics quality in use (Auto's rung)
 import { TyreFx } from './fx/tyre_fx.js'; // [tyre fx]
 import { MudView } from './fx/mud_view.js'; // [tyre fx] the bogs' rutted surface
 import { MudCoat } from './fx/mud_coat.js'; // [tyre fx] mud caked on the truck
 import { TyreAdvisor, startPsi, saveLivePsi, zone as psiZone } from './tyres/pressure.js'; // [tyre pressure] on-board inflation, warnings, saved pressure
 import { TyreView } from './tyres/tyre_view.js'; // [tyre pressure] tyres flatten and bulge at the patch
 import { setupWinch, WINCH_CONTROLS } from './winch/index.js'; // [winch] winch, anchors, recovery points, view and HUD board (src/winch/)
+
+import { leanStep } from './physics_step.js'; // [perf]
 
 const H = 1 / 200;           // physics step
 const MAX_STEPS = 12;        // per frame; beyond this the game slows down instead of spiralling
@@ -46,6 +48,7 @@ await RAPIER.init();
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 world.timestep = H;
 world.numSolverIterations = 8;
+leanStep(world); // [perf] the same step without Rapier's per-step handle bookkeeping (src/physics_step.js)
 await window.__loadStage?.('Planting trees');
 const rocks = generateRocks();
 const trees = generateTrees(rocks);
@@ -111,7 +114,7 @@ markWorld(scene);
 // ---------------- particles (dust, mud, water, debris) ----------------
 // [tyre fx] tyre effects, crash debris and smoke live in src/fx/tyre_fx.js; the bogs' deformable
 // surface (ruts) in src/fx/mud_view.js, mud caked on the truck in src/fx/mud_coat.js
-const fx = new TyreFx(scene, { heightAt: visualHeightAt, surfaceAt: mudView.surfaceAt, materialAt, MAT, MAT_INFO, quality: () => getSettings().quality, pixels });
+const fx = new TyreFx(scene, { heightAt: visualHeightAt, surfaceAt: mudView.surfaceAt, materialAt, MAT, MAT_INFO, quality: qualityLevel, pixels });
 const mudCoat = new MudCoat();
 const tyreView = new TyreView(); // [tyre pressure]
 // [crash] one crash effect (src/damage/crash.js fx): flakes of paint and grit plus a dust puff at
@@ -850,7 +853,11 @@ enableArrowNav(() => (garage.isOpen ? $('garage') : !$('menu').classList.contain
 let acc = 0, last = performance.now(), revHint = 0;
 const idleInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  qualityFrame(now - last, playing && !paused && document.visibilityState === 'visible'); // [quality] Auto watches the frame time
+  // never negative: a rAF timestamp is the frame's start and can be earlier than a performance.now()
+  // taken just before (the first frame after a long load, or resumeDrive), which pushed the physics
+  // accumulator below zero and froze the truck until it climbed back (seconds on a slow CPU)
+  const dt = clamp((now - last) / 1000, 0, 0.05);
   last = now; clock += dt;
   if (car) {
     if (playing) readInput(dt);
@@ -926,4 +933,4 @@ openMenu();
 if (qp.get('go')) { qp.delete('go'); history.replaceState(null, '', '?' + qp.toString()); startDrive(); }
 requestAnimationFrame(frame);
 // expose for debugging in the console
-window.__game = { hud, get parkBrake() { return parkBrake; }, get paused() { return paused; }, get car() { return car; }, get view() { return view; }, get activeTrail() { return game.active; }, get race() { return race; }, map: MAP_ID, world, input, cam: camState, garage, spawns: SPAWNS, spawnAt, get lastSpawn() { return lastSpawn; }, get crawl() { return crawl?.snapshot() ?? null; }, get tyres() { return car?.tyre.state ?? null; }, fx, mudView, winch, gfx: { renderer, pixels, scene, camera, sun } };
+window.__game = { get quality() { return qualityState(); }, hud, get parkBrake() { return parkBrake; }, get paused() { return paused; }, get car() { return car; }, get view() { return view; }, get activeTrail() { return game.active; }, get race() { return race; }, map: MAP_ID, world, input, cam: camState, garage, spawns: SPAWNS, spawnAt, get lastSpawn() { return lastSpawn; }, get crawl() { return crawl?.snapshot() ?? null; }, get tyres() { return car?.tyre.state ?? null; }, fx, mudView, winch, gfx: { renderer, pixels, scene, camera, sun } };

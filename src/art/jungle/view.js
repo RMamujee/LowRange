@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MAP, SIZE, RES, GRID, MAT, ROADS, TRAILS, DIFF, heightAt, visualHeightAt, pathPoint } from '../../terrain.js';
 import { terrainMaterial, softenTerrainNormals, visualSurface } from '../../gfx/terrain_look.js';
 import { cullBeyond } from '../../gfx/pipeline.js';
-import { getSettings } from '../../settings.js';
+import { qualityLevel } from '../../settings.js';
 import { instance, pebbleTemplate, rng } from '../props.js';
 import { fitFace, signpost, bannerBoard, faceYaw, signMaterial } from '../signs.js';
 import { baseVertexHeight } from '../../fx/mud_view.js';
@@ -23,7 +23,7 @@ import { buildSea, buildCreek, WATER_TIME } from './water.js';
 import { buildStructures } from './structures.js';
 import { buildTrailMarkers } from '../trail_markers.js';
 
-const quality = () => getSettings().quality;
+const quality = qualityLevel; // the graphics quality in use (Auto's rung): low | medium | high
 const DENSITY = { low: 0.45, medium: 0.7, high: 1 };
 const LOD_SCALE = { low: 0.6, medium: 0.8, high: 1 };
 // casters: instanced chunks that cast shadows; only the ones near the camera are drawn into the

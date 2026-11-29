@@ -8,16 +8,19 @@
 //   initSettings({ renderer, scene, sun, camera, audio });   // after those exist
 
 import { setDisplayGrade } from './gfx/pipeline.js';
+import { LADDER, FIXED, QualityGovernor, isSoftwareGL } from './gfx/quality.js';
 
 const KEY = 'lowrange.settings.v1';
 
-// fogScale / farScale multiply whatever fog and camera far the scene was built with,
-// so retuning the world's look elsewhere doesn't fight these presets.
+// Graphics: Auto (default) lets the governor in src/gfx/quality.js pick a rung of its LADDER from the
+// measured frame time; Low / Medium / High are fixed rungs (FIXED). A rung's fog / far multiply whatever
+// fog and camera far the scene was built with, so retuning the world's look elsewhere doesn't fight them.
 // pixelRatio is only used when there is no pipeline.
 export const PRESETS = {
-  low:    { label: 'Low',    pixelRatio: 1.0,  shadowMap: 1024, fogScale: 0.7,  farScale: 0.6 },
-  medium: { label: 'Medium', pixelRatio: 1.25, shadowMap: 2048, fogScale: 0.85, farScale: 0.8 },
-  high:   { label: 'High',   pixelRatio: 1.75, shadowMap: 2048, fogScale: 1.0,  farScale: 1.0 },
+  auto:   { label: 'Auto',   pixelRatio: 1.5 },
+  low:    { label: 'Low',    pixelRatio: 1.0 },
+  medium: { label: 'Medium', pixelRatio: 1.25 },
+  high:   { label: 'High',   pixelRatio: 1.75 },
 };
 // Pixel size of the pixel-art frame (src/gfx/pipeline.js): device pixels per game pixel on a
 // 1080-tall screen, scaled in proportion on others. Separate from the quality preset. HD 1x (the
@@ -36,7 +39,7 @@ export const LOOKS = {
 };
 export const SLIDER = { min: 0.7, max: 1.3 }; // brightness / contrast / saturation range
 
-const DEFAULTS = { quality: 'high', pixelSize: 1, volume: 0.8, engineVolume: 1, effectsVolume: 1, mute: false, showFps: false, look: 'soft',
+const DEFAULTS = { quality: 'auto', pixelSize: 1, volume: 0.8, engineVolume: 1, effectsVolume: 1, mute: false, showFps: false, look: 'soft',
   brightness: LOOKS.soft.brightness, contrast: LOOKS.soft.contrast, saturation: LOOKS.soft.saturation };
 const GRADE_KEYS = ['brightness', 'contrast', 'saturation'];
 const VOL_KEYS = ['volume', 'engineVolume', 'effectsVolume'];
@@ -52,6 +55,9 @@ function load() {
     // a full save from before the picture settings (every save then stored all keys) holding the
     // old Fine 2x default moves to the new HD 1x default; any other choice is kept
     if (!('look' in s) && 'volume' in s && +s.pixelSize === 2) delete s.pixelSize;
+    // saves from before Auto existed stored every key, so 'high' there was the old default, not a
+    // choice: they move to the new Auto default once (qv marks a save made with Auto on offer)
+    if (s.qv !== 2 && s.quality === 'high') s.quality = 'auto';
     return {
       quality: Object.hasOwn(PRESETS, s.quality) ? s.quality : DEFAULTS.quality,
       pixelSize: Object.hasOwn(PIXEL_SIZES, s.pixelSize) ? +s.pixelSize : DEFAULTS.pixelSize,
@@ -64,9 +70,10 @@ function load() {
       brightness: slider(s.brightness, L.brightness),
       contrast: slider(s.contrast, L.contrast),
       saturation: slider(s.saturation, L.saturation),
+      qv: 2,
     };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, qv: 2 };
   }
 }
 
@@ -76,6 +83,25 @@ let ctx = null;   // { renderer, scene, sun, camera, audio }
 let base = null;  // the scene's own fog/far, captured at init
 
 export function getSettings() { return { ...state }; }
+
+// ---- graphics quality: the rung in use (fixed, or Auto's) ----
+const AUTO_KEY = 'lowrange.quality.auto.v1'; // the rung Auto last settled on: the next load starts there
+const savedAuto = (() => { try { const v = +localStorage.getItem(AUTO_KEY); return Number.isInteger(v) && v >= 0 && v < LADDER.length ? v : 0; } catch { return 0; } })();
+const governor = new QualityGovernor({
+  start: savedAuto,
+  onChange: (i) => {
+    try { localStorage.setItem(AUTO_KEY, String(i)); } catch { /* blocked: start on High next time */ }
+    if (state.quality === 'auto') { applyGraphics(ctx || {}); for (const fn of listeners) fn(getSettings()); syncUi(); }
+  },
+});
+let forcedRung = null; // tests and screenshots: window.__setRung(i) pins a rung, __setRung(null) lets go
+export const qualityRung = () => forcedRung ?? (state.quality === 'auto' ? governor.level : FIXED[state.quality] ?? 0);
+if (typeof window !== 'undefined') window.__setRung = (i) => { forcedRung = i == null ? null : Math.max(0, Math.min(LADDER.length - 1, i | 0)); applyGraphics(ctx || {}); };
+// what effects density and level-of-detail read: 'low' | 'medium' | 'high'
+export const qualityLevel = () => LADDER[qualityRung()].tier;
+export const qualityState = () => ({ mode: state.quality, rung: qualityRung(), ...LADDER[qualityRung()], auto: governor.state });
+// main.js, once a frame: the time since the last frame, and whether the player is driving
+export function qualityFrame(ms, active) { if (state.quality === 'auto') governor.frame(ms, active && !isSettingsOpen()); }
 
 export function setSetting(key, value) {
   if (!(key in DEFAULTS)) return;
@@ -98,19 +124,25 @@ export function onSettingsChange(fn) { listeners.add(fn); return () => listeners
 // ---- hooks: each can be called on its own ----
 export function applyGraphics({ renderer, scene, sun, camera, pipeline } = ctx || {}) {
   const p = Object.hasOwn(PRESETS, state.quality) ? PRESETS[state.quality] : PRESETS.high;
+  const q = LADDER[qualityRung()];
   const L = LOOKS[state.look] || LOOKS.soft;
   setDisplayGrade({ brightness: state.brightness, contrast: state.contrast, saturation: state.saturation, knee: L.knee, lift: L.lift, vignette: L.vignette });
-  if (pipeline) pipeline.setPixelSize(state.pixelSize); // owns pixel ratio and canvas size
-  else if (renderer) {
+  if (pipeline) { // owns pixel ratio and canvas size
+    pipeline.setQuality({ msaa: q.msaa, up: q.up, thick: q.thick });
+    pipeline.setPixelSize(state.pixelSize);
+  } else if (renderer) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatio));
     renderer.setSize(window.innerWidth, window.innerHeight);
   }
-  if (sun && sun.shadow && sun.shadow.mapSize.x !== p.shadowMap) {
-    sun.shadow.mapSize.set(p.shadowMap, p.shadowMap);
-    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } // re-allocated on next render
+  if (sun && sun.shadow) {
+    sun.castShadow = q.shadow > 0; // (the lowest rung only: no sun shadows)
+    if (sun.shadow.mapSize.x !== q.shadow && q.shadow) {
+      sun.shadow.mapSize.set(q.shadow, q.shadow);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } // re-allocated on next render
+    }
   }
-  if (base && scene && scene.fog && base.fog) { scene.fog.near = base.fog.near * p.fogScale; scene.fog.far = base.fog.far * p.fogScale; }
-  if (base && camera && base.far) { camera.far = base.far * p.farScale; camera.updateProjectionMatrix(); }
+  if (base && scene && scene.fog && base.fog) { scene.fog.near = base.fog.near * q.fog; scene.fog.far = base.fog.far * q.fog; }
+  if (base && camera && base.far) { camera.far = base.far * q.far; camera.updateProjectionMatrix(); }
 }
 
 export function applyAudio(audio = ctx && ctx.audio) {
@@ -136,6 +168,11 @@ export async function toggleFullscreen() {
 
 export function initSettings(c) {
   ctx = c;
+  // no hardware acceleration: Auto starts on the lowest rung (the first window there would take seconds)
+  try {
+    const gl = c.renderer && c.renderer.getContext(), d = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (d && isSoftwareGL(gl.getParameter(d.UNMASKED_RENDERER_WEBGL))) governor.level = LADDER.length - 1;
+  } catch { /* no info: start where Auto left off */ }
   base = {
     fog: c.scene && c.scene.fog ? { near: c.scene.fog.near, far: c.scene.fog.far } : null,
     far: c.camera ? c.camera.far : 0,
@@ -172,7 +209,7 @@ function mount() {
   root.innerHTML = `
     <div class="box" role="dialog" aria-label="Settings">
       <h2>SETTINGS</h2>
-      <div class="row"><span>Graphics</span><span class="seg" data-k="quality">
+      <div class="row"><span>Graphics <b data-qnow></b></span><span class="seg" data-k="quality">
         ${Object.entries(PRESETS).map(([k, p]) => `<button data-v="${k}">${p.label.toUpperCase()}</button>`).join('')}
       </span></div>
       <div class="row"><span>Pixel size</span><span class="seg" data-k="pixelSize">
@@ -231,6 +268,8 @@ function mount() {
 async function syncUi() {
   if (!root) return;
   root.querySelectorAll('[data-k=quality] button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.quality));
+  // Auto: which rung it is on now
+  root.querySelector('[data-qnow]').textContent = state.quality === 'auto' ? `(now ${LADDER[governor.level].tier[0].toUpperCase() + LADDER[governor.level].tier.slice(1)})` : '';
   root.querySelectorAll('[data-k=pixelSize] button').forEach((b) => b.classList.toggle('on', +b.dataset.v === state.pixelSize));
   // a look button is lit while the sliders still match it (moving a slider makes it custom)
   const L = LOOKS[state.look];
