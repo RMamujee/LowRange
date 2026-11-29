@@ -10,6 +10,8 @@
 //   bog/ford a span of mud or water on the tread; the crux is its far bank (long spans get one every
 //            CHUNK m, so a truck bogged anywhere has a point within reach)
 //   section  the gate at the end of each Gauntlet stage / side-course section
+//   stretch  every STRETCH_DS m of a crawl trail (each line, each way): a truck stuck anywhere on it,
+//            not only at a crux the scan finds, has a post (most reuse a crux's post)
 // Two-way trails are scanned both ways (a drop one way is a climb the other way); The Gauntlet, the
 // side courses and the race track only in their driving direction.
 //
@@ -18,7 +20,9 @@
 // the crux's top beside the tread, searching forward and out to either side until the footprint check
 // passes: inside the map, off every tread (path centreline further than width/2 + TREAD_MARGIN),
 // dry and firm (no water / bog within a metre), on ground no steeper than POST_SLOPE (BANK_SLOPE where
-// nothing flatter is in reach), no more than BELOW m under the stuck nose, and clear of every
+// nothing flatter is in reach; then EDGE m off the tread; then WALL_SLOPE in the foot of a wall; last,
+// INSIDE m within a wide corridor's own edge and LINE_CLEAR m off every line through it), no more than BELOW m under the stuck nose (or, where the trail itself
+// runs downhill, under the trail beside the post: `lowest`), and clear of every
 // rock, trunk, box prop and loose prop. A crux with no such spot is reported (`uncovered`), never
 // silently dropped. Deterministic; no three.js and no DOM, so Node tests use it as is.
 import { MAP, MAP_ID, SIZE, TRAILS, ROADS, COURSES, TRACK, PROPS, MAT, heightAt, materialAt, pathPoint } from '../terrain.js';
@@ -31,6 +35,9 @@ export const RP = {
   POST_R: 0.35,         // post footprint radius (m)
   POST_SLOPE: 0.8,      // max ground grade at a post...
   BANK_SLOPE: 1.4,      // ...or, where nothing flatter is in reach (a trail on an embankment), driven into the bank
+  WALL_SLOPE: 2.4,      // ...then (a slot canyon, a trail cut into a cliff): set in the foot of the wall, EDGE m out
+  INSIDE: 1.5,          // last of all (a canyon with sheer walls): up to this far inside a wide corridor's own edge,
+  LINE_CLEAR: 2.5,      // at least this far (m, across) from every line through it, so never in the driving line
   EDGE: 0.45,           // last resort (a trail on a causeway): a post this far outside the tread edge
   BELOW: 2.5,
   BANK_PAST: 5,         // m past a bog's / ford's far bank a post is tried first (a truck length: winched up to it, the rear is out too)
@@ -41,9 +48,13 @@ export const RP = {
   RING: 0.75,           // ring height above the ground (m): the hook's anchor point
   NOSE: 0.65,           // fairlead height used for the line-of-sight check (m)
   ROCK_OVER: 0.9,       // m a rock may stand above the straight line (the line bends over it)
+  PAST_END: 12,         // m past a trail's end a post may stand (on along its last heading)
+  STRETCH_DS: 2,        // m: along every crawl trail (each line, each way) a truck stuck anywhere has a post
 };
 
 // ---------------------------------------------------------------- spatial helpers
+const SEEN = Symbol('seen');
+let stamp = 0;
 function hashGrid(cell) {
   const m = new Map();
   const key = (i, j) => i * 100003 + j;
@@ -54,9 +65,10 @@ function hashGrid(cell) {
       }
     },
     near(x, z, r, out = []) {
-      out.length = 0; const seen = new Set();
+      out.length = 0; const q = ++stamp; // (an item in several cells is listed once: marked with this query's number)
       for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++) for (let j = Math.floor((z - r) / cell); j <= Math.floor((z + r) / cell); j++) {
-        for (const it of m.get(key(i, j)) ?? []) if (!seen.has(it)) { seen.add(it); out.push(it); }
+        const a = m.get(key(i, j)); if (!a) continue;
+        for (const it of a) if (it[SEEN] !== q) { it[SEEN] = q; out.push(it); }
       }
       return out;
     },
@@ -130,6 +142,13 @@ function pathLines(p) {
   return out.length ? out : [{ name: '', lat: () => 0 }];
 }
 
+// The lowest a post's ring may stand for a stuck truck cx (see `lowest` in the build); exported for the test
+export function lowestRing(cx, P) {
+  const p = cx.path, a = (P.x - cx.B.x) * cx.dir.x + (P.z - cx.B.z) * cx.dir.z;
+  const s = Math.max(0, Math.min(p.length, cx.s + cx.sig * a)), q = pathPoint(p, s), lat = cx.lat ?? 0;
+  return Math.min(cx.B.y, heightAt(q.x - q.tz * lat, q.z + q.tx * lat) + RP.NOSE) - RP.BELOW;
+}
+
 // ---------------------------------------------------------------- the build
 // opts: { rocks, trees, extra (loose / dressing props with pos + halfLen or x, z, r), warn }
 export function buildRecoveryPoints(opts = {}) {
@@ -157,14 +176,15 @@ export function buildRecoveryPoints(opts = {}) {
   for (const p of all) for (let i = 1; i < p.pts.length; i++) {
     const a = p.pts[i - 1], b = p.pts[i];
     const hw = Math.max(a.w ?? p.width, b.w ?? p.width, p.width) / 2; // a wide crawl corridor is tread across its width
-    segGrid.add((a.x + b.x) / 2, (a.z + b.z) / 2, Math.hypot(b.x - a.x, b.z - a.z) / 2 + hw + 2, { a, b, hw });
+    segGrid.add((a.x + b.x) / 2, (a.z + b.z) / 2, Math.hypot(b.x - a.x, b.z - a.z) / 2 + hw + 2, { a, b, hw, name: p.name });
   }
   const tmp = [];
-  const onTread = (x, z, margin = RP.TREAD_MARGIN) => {
+  // (own / ownMargin: one path whose tread edge is taken with its own margin, negative = inside it)
+  const onTread = (x, z, margin = RP.TREAD_MARGIN, own = null, ownMargin = margin) => {
     for (const q of segGrid.near(x, z, 1, tmp)) {
       const ex = q.b.x - q.a.x, ez = q.b.z - q.a.z, L2 = ex * ex + ez * ez || 1;
       const t = Math.max(0, Math.min(1, ((x - q.a.x) * ex + (z - q.a.z) * ez) / L2));
-      if (Math.hypot(x - q.a.x - ex * t, z - q.a.z - ez * t) < q.hw + margin) return true;
+      if (Math.hypot(x - q.a.x - ex * t, z - q.a.z - ez * t) < q.hw + (q.name === own ? ownMargin : margin)) return true;
     }
     return false;
   };
@@ -197,13 +217,13 @@ export function buildRecoveryPoints(opts = {}) {
 
   // post footprint
   const ob = [];
-  const footprint = (x, z, slope = RP.POST_SLOPE, margin = RP.TREAD_MARGIN) => {
+  const footprint = (x, z, slope = RP.POST_SLOPE, margin = RP.TREAD_MARGIN, own = null, ownMargin = margin) => {
     if (!(Math.abs(x) < lim && Math.abs(z) < lim)) return 'outside the map';
     for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const m = materialAt(x + dx, z + dz);
       if (m === MAT.WATER || m === MAT.MUD) return m === MAT.WATER ? 'water' : 'bog';
     }
-    if (onTread(x, z, margin)) return 'tread';
+    if (onTread(x, z, margin, own, ownMargin)) return 'tread';
     const g = Math.hypot(heightAt(x + 0.7, z) - heightAt(x - 0.7, z), heightAt(x, z + 0.7) - heightAt(x, z - 0.7)) / 1.4;
     if (g > slope) return 'slope';
     for (const o of obsGrid.near(x, z, RP.POST_R + 0.3, ob)) {
@@ -227,8 +247,10 @@ export function buildRecoveryPoints(opts = {}) {
         if (o.rock) {
           // a rock: walk the line across its hull; the line may ride over it where it stands no more
           // than ROCK_OVER m above the line (it bends over one crest in game, src/winch/winch.js)
-          for (let k = 0; k <= 1; k += 0.25 / Math.max(L, 1e-6)) {
-            const x2 = B.x + ex * k, z2 = B.z + ez * k;
+          // (only the part of the line within the rock's reach of its centre: the rest is skipped below anyway)
+          const st = 0.25 / Math.max(L, 1e-6), w = (o.r + 0.01) / Math.max(L, 1e-6);
+          for (let j = Math.max(0, Math.ceil((u - w) / st)); j * st <= Math.min(1, u + w); j++) {
+            const k = j * st, x2 = B.x + ex * k, z2 = B.z + ez * k;
             if (k * L < 0.8 || (1 - k) * L < 0.6 || Math.hypot(x2 - o.x, z2 - o.z) > o.r || !inHull(o.rock.hull, x2, z2)) continue;
             if (topOf(o.rock, x2, z2) > B.y + (Q.y - B.y) * k + RP.ROCK_OVER) { sight.blocker = o; return false; }
           }
@@ -243,21 +265,28 @@ export function buildRecoveryPoints(opts = {}) {
   };
 
   const posts = [], cruxes = [], uncovered = [];
+  // the lowest a post's ring may be: BELOW m under the stuck nose, or under the trail's own ground level
+  // with the post (on the truck's line, as far along as the post is ahead) where the trail runs downhill:
+  // a truck stuck going down a 25% pitch is pulled on down the trail, not into a gully beside it
+  const lowest = (cx, P) => lowestRing(cx, P);
+  const postGrid = hashGrid(16), pn = [];
   const ahead = (cx, P) => (P.x - cx.B.x) * cx.dir.x + (P.z - cx.B.z) * cx.dir.z > Math.max(RP.AHEAD, Math.min(RP.TOP_CAP, Math.abs(cx.sTop - cx.s)) + RP.PAST_TOP);
-  const covers = (P, cx) => Math.hypot(P.x - cx.B.x, P.z - cx.B.z) <= RP.REACH && P.y > cx.B.y - RP.BELOW && ahead(cx, P) && sight(cx.B, P);
+  const covers = (P, cx) => Math.hypot(P.x - cx.B.x, P.z - cx.B.z) <= RP.REACH && P.y > lowest(cx, P) && ahead(cx, P) && sight(cx.B, P);
 
   // place (or reuse) a post for a crux: cx = { path, sTop, sig, B (nose, with y), dir (unit, travel) }
   function cover(cx) {
-    const found = posts.find((P) => covers(P, cx));
+    const found = postGrid.near(cx.B.x, cx.B.z, RP.REACH, pn).find((P) => covers(P, cx));
     if (found) { cx.post = found.id; found.cruxes.push(cx.id); return true; }
     const p = cx.path;
     // offsets out from the tread edge where the post is tried (its half width is taken at the try's own
     // s, so a wide corridor's posts go beyond its edge, not into it); a = metres past the crux's top
     const tries = [];
-    for (const a of [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]) for (const off of [1.0, 1.8, 2.8, 4, 5.5, 7.5, 10]) for (const side of [1, -1]) tries.push([a, off, side]);
+    for (const a of [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]) for (const off of [1.0, 1.8, 2.8, 4, 5.5, 7.5, 10, 12.5]) for (const side of [1, -1]) tries.push([a, off, side]);
     // nearest straight ahead of the stuck nose first: the pull angle matters more than the distance
     const aTop = Math.abs(cx.sTop - cx.s), latOf = (a, off, side) => side * (halfWidthAt(p, cx.sTop + cx.sig * a) + off);
-    const cost = ([a, off, side]) => { const d = Math.abs(latOf(a, off, side) - (cx.lat ?? 0)); return d / (aTop + a) * 12 + a * 0.3 + d * 0.3; };
+    // (a stretch's post: about 16 m on, so one post serves the stretch behind it, not just this spot)
+    const far = cx.kind === 'stretch';
+    const cost = ([a, off, side]) => { const d = Math.abs(latOf(a, off, side) - (cx.lat ?? 0)); return d / (aTop + a) * 12 + (far ? Math.abs(a - 16) * 0.5 : a * 0.3) + d * 0.3; };
     // a bog's or ford's post stands at least BANK_PAST m past the far bank where it can, so a truck
     // winched right up to it has its rear tyres out of the mud too
     const wet = cx.kind === 'bog' || cx.kind === 'ford', near = ([a]) => (wet && a < RP.BANK_PAST ? 1 : 0);
@@ -271,21 +300,35 @@ export function buildRecoveryPoints(opts = {}) {
     const short = [];
     for (const a of [0, -2, -4, -6]) for (const off of [1.0, 1.8, 2.8, 4, 5.5, 7.5]) for (const side of [1, -1]) short.push([a, off, side]);
     short.sort((u, w) => cost(u) - cost(w));
-    for (const [slope, margin, list] of [[RP.POST_SLOPE, RP.TREAD_MARGIN, tries], [RP.BANK_SLOPE, RP.TREAD_MARGIN, tries], [RP.BANK_SLOPE, RP.EDGE, edge], [RP.POST_SLOPE, RP.TREAD_MARGIN, short], [RP.BANK_SLOPE, RP.TREAD_MARGIN, short]]) for (const [a, off, side] of list) {
+    const wall = [];
+    for (const a of [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]) for (const off of [RP.EDGE + 0.05, 1.0, 1.5]) for (const side of [1, -1]) wall.push([a, off, side]);
+    wall.sort((u, w) => cost(u) - cost(w));
+    // inside a wide corridor's edge (negative offsets), well off every line through it
+    const inside = [];
+    for (const a of [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]) for (const off of [-0.5, -1.0, -RP.INSIDE + 0.05]) for (const side of [1, -1]) inside.push([a, off, side]);
+    inside.sort((u, w) => cost(u) - cost(w));
+    const lines = inside.length && halfWidthAt(p, cx.sTop) > RP.LINE_CLEAR + RP.INSIDE + 1 ? pathLines(p) : null;
+    for (const [slope, margin, list] of [[RP.POST_SLOPE, RP.TREAD_MARGIN, tries], [RP.BANK_SLOPE, RP.TREAD_MARGIN, tries], [RP.BANK_SLOPE, RP.EDGE, edge], [RP.POST_SLOPE, RP.TREAD_MARGIN, short], [RP.BANK_SLOPE, RP.TREAD_MARGIN, short], [RP.WALL_SLOPE, RP.EDGE, wall], ...(lines ? [[RP.BANK_SLOPE, -RP.INSIDE, inside]] : [])]) for (const [a, off, side] of list) {
       const s = cx.sTop + cx.sig * a;
-      if (!p.closed && (s < 0 || s > p.length)) { no('path end'); continue; }
-      const lat = latOf(a, off, side);
-      const q = pathPoint(p, p.closed ? ((s % p.length) + p.length) % p.length : s);
+      // past a trail's end (a truck stuck in its last metres): on along the end's heading, beside the
+      // road or track it runs out onto (the tread check keeps the post off that)
+      const over = p.closed ? 0 : s < 0 ? s : s > p.length ? s - p.length : 0;
+      if (Math.abs(over) > RP.PAST_END) { no('path end'); continue; }
+      const lat = latOf(a, off, side), inCorr = margin < 0;
+      if (inCorr && lines.some((L) => Math.abs(lat - L.lat(Math.max(0, Math.min(p.length, s)))) < RP.LINE_CLEAR)) { no('line'); continue; }
+      const q0 = pathPoint(p, p.closed ? ((s % p.length) + p.length) % p.length : s - over);
+      const q = over ? { ...q0, x: q0.x + q0.tx * over, z: q0.z + q0.tz * over } : q0;
       const x = +(q.x - q.tz * lat).toFixed(2), z = +(q.z + q.tx * lat).toFixed(2); // (checked where it is stored)
-      const f = footprint(x, z, slope, margin);
+      // (inside its own corridor: every other path's tread still kept at the normal margin)
+      const f = inCorr ? footprint(x, z, slope, RP.TREAD_MARGIN, p.name, margin) : footprint(x, z, slope, margin);
       if (f) { no(f); continue; }
       const P = { x, z, y: heightAt(x, z) + RP.RING };
       if (Math.hypot(P.x - cx.B.x, P.z - cx.B.z) > RP.REACH) { no('reach'); continue; }
-      if (P.y < cx.B.y - RP.BELOW) { no('below'); continue; }
+      if (P.y < lowest(cx, P)) { no('below'); continue; }
       if (!ahead(cx, P)) { no('behind'); continue; }
       if (!sight(cx.B, P)) { no('sight'); continue; }
-      const post = { id: `rp-${posts.length + 1}`, x, z, ground: +heightAt(x, z).toFixed(3), y: +P.y.toFixed(3), kind: 'post', r: RP.POST_R, path: p.name, cruxes: [cx.id], slope, margin };
-      posts.push(post); cx.post = post.id;
+      const post = { id: `rp-${posts.length + 1}`, x, z, ground: +heightAt(x, z).toFixed(3), y: +P.y.toFixed(3), kind: 'post', r: RP.POST_R, path: p.name, cruxes: [cx.id], slope, margin: inCorr ? RP.TREAD_MARGIN : margin, ...(inCorr ? { inside: margin } : {}) };
+      posts.push(post); postGrid.add(x, z, 0, post); cx.post = post.id;
       return true;
     }
     return false;
@@ -375,6 +418,13 @@ export function buildRecoveryPoints(opts = {}) {
         const iTop = Math.min(n, Math.round(st.gateS / ds)), iBot = Math.max(0, Math.round((st.gateS - 6) / ds));
         mk('section', 1, iBot, iTop, { section: st.n, name: st.name });
       }
+    }
+    // stretches: on a crawl trail a truck can stick anywhere, not only at a crux the scan finds (a
+    // boulder field, a set piece's twist or holes): every STRETCH_DS m along each line, each way, a post
+    // within reach ahead and in sight, reusing the crux posts where one already serves
+    if (obstacles && p !== TRACK) {
+      const every = Math.round(RP.STRETCH_DS / ds);
+      for (const sig of dirs) for (let i = sig > 0 ? 0 : n; sig > 0 ? i <= n : i >= 0; i += sig * every) mk('stretch', sig, i, i);
     }
     }
   }

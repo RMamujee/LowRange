@@ -60,11 +60,15 @@ export class WinchView {
     const padGeo = new THREE.CylinderGeometry(0.28, 0.32, 0.08, 8); padGeo.translate(0, 0.02, 0); // concrete footing
     const mk = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, n); m.castShadow = true; m.receiveShadow = true; return m; };
     const post = mk(postGeo, std(COL.post)), band = mk(bandGeo, std(COL.band)), cap = mk(capGeo, std(COL.post)), ring = mk(ringGeo, std(COL.ring)), pad = mk(padGeo, std(0xa29278));
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(), p = new THREE.Vector3();
     posts.forEach((P, i) => {
-      const g = P.ground - 0.08; // sunk a little into the ground
+      // sunk a little into the ground; one set in the foot of a steep wall (slope over 1.4) deeper, with
+      // no footing pad (it would stand out of the wall face)
+      const wall = P.slope > 1.4, g = P.ground - (wall ? 0.25 : 0.08);
       m.compose(p.set(P.x, g, P.z), q.identity(), one);
-      post.setMatrixAt(i, m); band.setMatrixAt(i, m); cap.setMatrixAt(i, m); pad.setMatrixAt(i, m);
+      post.setMatrixAt(i, m); band.setMatrixAt(i, m); cap.setMatrixAt(i, m);
+      if (wall) m.compose(p, q, none);
+      pad.setMatrixAt(i, m);
       // the collar ring at the anchor height, tipped a little as if the last hook pulled it
       e.set(0.25, (i * 1.7) % Math.PI, 0); q.setFromEuler(e);
       m.compose(p.set(P.x, P.y, P.z), q, one); ring.setMatrixAt(i, m);
