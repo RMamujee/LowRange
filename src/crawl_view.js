@@ -8,6 +8,7 @@ import { instance, pebbleTemplate, logTemplate } from './art/props.js';
 import { assetPartsVariants } from './art/assets.js';
 import { adoptDressing } from './physics_props.js';
 import { fitFace, signpost, bannerBoard, faceYaw } from './art/signs.js';
+import { buildTrailMarkers } from './art/trail_markers.js';
 
 const CAP = 0xffb340, CAP_DONE = 0x3ddc6a;
 
@@ -63,51 +64,10 @@ export function buildCrawlView(scene, looseProps) {
     root.add(signpost(sx, sz, faceYaw([-p.tx, -p.tz], sx, sz, p.x, p.z, 0.2), face));
     return gt;
   });
-  // ---- trail marker posts, topped with each stage's colour ----
-  const postG = new THREE.BoxGeometry(0.12, 1.1, 0.12), topG = new THREE.BoxGeometry(0.2, 0.25, 0.2);
-  const byDiff = {};
-  let side = 1;
-  for (let s = 6; s < t.length - 4; s += 11) {
-    const st = MAP.stageAt(s);
-    if (st.summit || Math.abs(s - st.gateS) < 4) continue;
-    const p = pathPoint(t, s), off = (widthOf(t, s) / 2 + 0.9) * side; side = -side;
-    if (off > 0 && STAGES.some((q) => q.spur !== undefined && s > q.s0 - 22 && s < q.s0)) continue; // spur mouths
-    const x = p.x - p.tz * off, z = p.z + p.tx * off;
-    (byDiff[st.diff] ||= []).push([x, heightAt(x, z), z]);
-  }
-  // where a stage's lines split: a pair of posts either side of each line's way in (topped with the
-  // stage's colour for the easy line, black for the hard one, red for the extreme one) and a small
-  // sign naming the lines left to right
-  const lanePosts = { easy: [], hard: [], extreme: [] }, LABEL = { easy: 'EASY', hard: 'HARD', extreme: 'EXTREME' };
-  for (const st of STAGES) {
-    if (!st.bands.length) continue;
-    const u = st.zone[0], s = st.s0 + u, p = pathPoint(t, s);
-    for (const b of st.bands) for (const d of [-1.7, 1.7]) {
-      const L = st.lineLat(b.name, u) + d, x = p.x - p.tz * L, z = p.z + p.tx * L;
-      (lanePosts[b.name] ||= []).push([x, heightAt(x, z), z]);
-      if (b.name === 'easy') (byDiff[st.diff] ||= []).push([x, heightAt(x, z), z]);
-    }
-    const face = fitFace({ title: 'LINES', sub: st.bands.map((b) => LABEL[b.name]).join(' · '), diff: st.diff }, { m: 0.04 });
-    const q = pathPoint(t, s - 2), side = -(widthOf(t, s - 2) / 2 + 0.8 + face.w / 2), sx = q.x - q.tz * side, sz = q.z + q.tx * side;
-    root.add(signpost(sx, sz, faceYaw([-q.tx, -q.tz], sx, sz, q.x, q.z, 0.2), face));
-  }
-  for (const [name, col, em] of [['hard', 0x111111, 0], ['extreme', 0xc8281e, 0x400a06]]) {
-    if (!lanePosts[name].length) continue;
-    const pm = new THREE.InstancedMesh(postG, new THREE.MeshStandardMaterial({ color: 0x6b5a44 }), lanePosts[name].length);
-    const tm = new THREE.InstancedMesh(topG, new THREE.MeshStandardMaterial({ color: col, emissive: em }), lanePosts[name].length);
-    lanePosts[name].forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 0.55, z); pm.setMatrixAt(i, m4); m4.makeTranslation(x, y + 1.2, z); tm.setMatrixAt(i, m4); });
-    root.add(pm, tm);
-  }
-  const posts = Object.values(byDiff).flat();
-  const postMesh = new THREE.InstancedMesh(postG, new THREE.MeshStandardMaterial({ color: 0x6b5a44 }), posts.length);
-  posts.forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 0.55, z); postMesh.setMatrixAt(i, m4); });
-  postMesh.castShadow = true; root.add(postMesh);
-  for (const [diff, list] of Object.entries(byDiff)) {
-    const col = diff === 'green' || diff === 'blue' ? DIFF[diff].hex : 0x111111;
-    const tops = new THREE.InstancedMesh(topG, new THREE.MeshStandardMaterial({ color: col, emissive: diff === 'blue' ? 0x0a2040 : diff === 'green' ? 0x0a300f : 0 }), list.length);
-    list.forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 1.2, z); tops.setMatrixAt(i, m4); });
-    root.add(tops);
-  }
+  // ---- trail markers: The Gauntlet and every side course, each one kind, its own rating, either
+  // side of its corridor (src/art/trail_markers.js); none at a gate (its posts stand there) ----
+  const nearGate = (path, s) => { const L = path.stages.at(-1); return path.stages.some((q) => Math.abs(s - q.gateS) < 4.5) || ((L.summit || L.finish) && s > L.s0 - 2); };
+  root.add(buildTrailMarkers({ paths: [t, ...COURSES], roads: ROADS, heightAt, skipS: nearGate, skip: (x, z) => MAP.materialAt(x, z) === MAT.WATER }));
   // ---- bypass track edge posts: white with a red reflector ----
   const road = ROADS[0], roadPts = [];
   for (let s = 10; s < road.length - 10; s += 18) {
@@ -202,7 +162,7 @@ function buildCourseView(scene, C) {
     const opts = last ? { title: 'FINISH', sub: C.name.toUpperCase() }
       : st.n === 1 ? { title: C.name, sub: `START · ${label(C.diff)}`, diff: C.diff, maxTitleW: 56 }
         : { title: st.name, sub: label(st.diff), diff: st.diff, num: st.n, numScale: 3, maxTitleW: 56 };
-    const gt = gateArch(st.gateS, w, last ? 'green' : st.n === 1 ? C.diff : st.diff, opts, C);
+    const gt = gateArch(st.gateS, w, C.diff, opts, C); // (one rating per course: its own)
     root.add(gt);
     const face = fitFace(last ? { title: 'FINISH', sub: C.name }
       : st.n === 1 ? { title: C.name, sub: `${DIFF[C.diff].label} · ${C.length.toFixed(0)} m`, diff: C.diff, maxTitleW: 56 }
@@ -212,50 +172,7 @@ function buildCourseView(scene, C) {
     root.add(signpost(sx, sz, faceYaw([-p.tx, -p.tz], sx, sz, p.x, p.z, 0.2), face));
     return gt;
   });
-  // marker posts, alternating sides, topped with the section's colour (not on the benches by the gates)
-  const byDiff = {};
-  let side = 1;
-  for (let s = 8; s < C.length - 4; s += 10) {
-    const st = C.stageAt(s);
-    if (st.finish || C.stages.some((q) => Math.abs(s - q.gateS) < 5)) continue;
-    const p = pathPoint(C, s), off = (widthOf(C, s) / 2 + (st.walls ? 0.6 : 0.9)) * side; side = -side;
-    if (st.walls) continue; // the gully's boulder banks mark it well enough
-    const x = p.x - p.tz * off, z = p.z + p.tx * off;
-    (byDiff[st.diff] ||= []).push([x, heightAt(x, z), z]);
-  }
-  // where a section's lines split (Camber Ridge, Cobble Gully): posts either side of each line's way in
-  // (the section's colour for the easy line, black for hard, red for extreme) and a LINES sign
-  const lanePosts = { hard: [], extreme: [] };
-  for (const st of C.stages) {
-    if (!st.bands?.length) continue;
-    const u = 12, s = st.s0 + u, p = pathPoint(C, s);
-    for (const b of st.bands) for (const d of [-1.7, 1.7]) {
-      const L = st.lineLat(b.name, u) + d, x = p.x - p.tz * L, z = p.z + p.tx * L;
-      (b.name === 'easy' ? (byDiff[st.diff] ||= []) : lanePosts[b.name]).push([x, heightAt(x, z), z]);
-    }
-    const face = fitFace({ title: 'LINES', sub: st.bands.map((b) => b.name.toUpperCase()).join(' · '), diff: st.diff }, { m: 0.04 });
-    const q = pathPoint(C, s - 2), side = -(widthOf(C, s - 2) / 2 + 0.8 + face.w / 2), sx = q.x - q.tz * side, sz = q.z + q.tx * side;
-    root.add(signpost(sx, sz, faceYaw([-q.tx, -q.tz], sx, sz, q.x, q.z, 0.2), face));
-  }
-  for (const [name, col, em] of [['hard', 0x111111, 0], ['extreme', 0xc8281e, 0x400a06]]) {
-    if (!lanePosts[name].length) continue;
-    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.1, 0.12), new THREE.MeshStandardMaterial({ color: 0x6b5a44 }), lanePosts[name].length);
-    const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.25, 0.2), new THREE.MeshStandardMaterial({ color: col, emissive: em }), lanePosts[name].length);
-    lanePosts[name].forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 0.55, z); pm.setMatrixAt(i, m4); m4.makeTranslation(x, y + 1.2, z); tm.setMatrixAt(i, m4); });
-    root.add(pm, tm);
-  }
-  const posts = Object.values(byDiff).flat();
-  if (posts.length) {
-    const postMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.1, 0.12), new THREE.MeshStandardMaterial({ color: 0x6b5a44 }), posts.length);
-    posts.forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 0.55, z); postMesh.setMatrixAt(i, m4); });
-    postMesh.castShadow = true; root.add(postMesh);
-    for (const [diff, list] of Object.entries(byDiff)) {
-      const col = diff === 'green' || diff === 'blue' ? DIFF[diff].hex : 0x111111;
-      const tops = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.25, 0.2), new THREE.MeshStandardMaterial({ color: col, emissive: diff === 'blue' ? 0x0a2040 : diff === 'green' ? 0x0a300f : 0 }), list.length);
-      list.forEach(([x, y, z], i) => { m4.makeTranslation(x, y + 1.2, z); tops.setMatrixAt(i, m4); });
-      root.add(tops);
-    }
-  }
+  // (marker posts: buildCrawlView marks every course with The Gauntlet, one kind per course)
   // the access tracks: white edge posts with a red reflector, as on the bypass track
   const roadPts = [];
   for (const r of ROADS.filter((q) => q.course === C.id)) for (let s = 8; s < r.length - 6; s += 16) {

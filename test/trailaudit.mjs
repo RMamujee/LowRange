@@ -8,12 +8,8 @@ const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 const rocks = generateRocks();
 const terrain = buildTerrainPhysics(RAPIER, world, rocks, generateTrees());
 world.step();
-const ledgeHandles = new Set();
-{
-  const key = (x, y, z) => `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
-  const ledges = new Set(rocks.filter((r) => r.ledge).map((r) => key(r.x, r.y, r.z)));
-  world.forEachCollider((c) => { const p = c.parent()?.translation(); if (p && terrain.rockHandles.has(c.handle) && ledges.has(key(p.x, p.y, p.z))) ledgeHandles.add(c.handle); });
-}
+// the ledge slabs' colliders (src/maps/common.js groups rocks per tile and kind: terrain.rockGroups)
+const ledgeHandles = new Set([...terrain.rockGroups].filter(([, g]) => g.kind === 'ledge').map(([h]) => h));
 const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 // surface height and what made it (ground / rock / ledge)
 const surf = (x, z) => {
@@ -27,21 +23,24 @@ const only = process.argv[2] !== undefined ? [TRAILS[+process.argv[2]]] : TRAILS
 // a crawl corridor (trail.lines / cruxes, src/maps/trailpark.js): per crux and line, the tallest
 // rock within 1 m of the line and the step each ledge band presents on it; the transit's tallest
 // rock in the middle of its tread
+// (the Trail Park's crawls publish clear ways, t.ways / wayAt(k, s), and sections instead of lines and
+// cruxes: every way is at the trail's rating; test/trailrocks.mjs checks them by the numbers)
+const lineOf = (t, name, s) => (t.wayAt ? t.wayAt(name, s) : t.lineAt(name, s));
 const strip = (t, name, s0, s1, half) => {
   let top = 0, at = '';
   for (let s = s0; s < s1; s += 0.5) {
-    const p = pathPoint(t, s), L = t.lineAt(name, s);
+    const p = pathPoint(t, s), L = lineOf(t, name, s);
     for (let o = -half; o <= half + 1e-6; o += 0.25) { const r = surf(p.x - p.tz * (L + o), p.z + p.tx * (L + o)); if (r.kind === 'rock' && r.up > top) { top = r.up; at = `s=${s.toFixed(0)}`; } }
   }
   return [top, at];
 };
-const gLine = (t, name, s, dl) => { const p = pathPoint(t, s), L = t.lineAt(name, s) + dl; return heightAt(p.x - p.tz * L, p.z + p.tx * L); };
+const gLine = (t, name, s, dl) => { const p = pathPoint(t, s), L = lineOf(t, name, s) + dl; return heightAt(p.x - p.tz * L, p.z + p.tx * L); };
 const lineSteps = (t, name, s0, s1) => {
   const out = [];
   for (const dl of [-0.8, 0, 0.8]) {
     let k = 0;
     for (let s = s0, inLedge = false, base = 0, peak = 0, a0 = 0, grade = 0; s < s1; s += 0.25) {
-      const L = t.lineAt(name, s) + dl, p = pathPoint(t, s), r = surf(p.x - p.tz * L, p.z + p.tx * L);
+      const L = lineOf(t, name, s) + dl, p = pathPoint(t, s), r = surf(p.x - p.tz * L, p.z + p.tx * L);
       // (the line's own ground grade comes off, not the centreline's: a corridor's cross slope varies)
       if (r.kind === 'ledge') {
         if (!inLedge) { inLedge = true; a0 = s; base = gLine(t, name, s - 0.6, dl); grade = (base - gLine(t, name, s - 2.6, dl)) / 2; peak = -1e9; }
@@ -52,12 +51,23 @@ const lineSteps = (t, name, s0, s1) => {
   }
   return out;
 };
-for (const t of only.filter((q) => q.corridor)) {
+for (const t of only.filter((q) => q.corridor && q.ways)) {
+  const ws = t.pts.map((p) => p.w);
+  console.log(`${t.name} (${t.diff}) ${t.length.toFixed(0)} m, corridor ${Math.min(...ws).toFixed(1)}-${Math.max(...ws).toFixed(1)} m wide, ${t.sections.length} sections, ${t.ways.length} ways`);
+  for (const c of t.sections) {
+    const parts = t.ways.map((_, k) => {
+      const [top] = strip(t, k, c.s0, c.s1, 1.0), st = lineSteps(t, k, c.s0 - 1, c.s1 + 1);
+      return `way ${k} rock ${top.toFixed(2)}${st.length ? ` steps ${st.map((v) => v.toFixed(2)).join('/')}` : ''}`;
+    });
+    console.log(`  ${c.type} (s ${c.s0.toFixed(0)}-${c.s1.toFixed(0)}): ${parts.join(' | ')}`);
+  }
+}
+for (const t of only.filter((q) => q.corridor && !q.ways)) {
   const ws = t.pts.map((p) => p.w);
   console.log(`${t.name} (${t.diff}) ${t.length.toFixed(0)} m, corridor ${Math.min(...ws).toFixed(1)}-${Math.max(...ws).toFixed(1)} m wide, ${t.cruxes.length} cruxes`);
   let s = 6;
   const transit = [];
-  for (const c of t.cruxes) { transit.push([s, c.s0 - 9]); s = c.s1 + 9; }
+  for (const c of t.cruxes ?? []) { transit.push([s, c.s0 - 9]); s = c.s1 + 9; }
   transit.push([s, t.length - 6]);
   let tt = 0; for (const [a, b] of transit) if (b > a) tt = Math.max(tt, strip(t, 'easy', a, b, 1.2)[0]);
   console.log(`  transit: tallest rock within 1.2 m of the line ${tt.toFixed(2)} m`);

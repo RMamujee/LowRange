@@ -27,6 +27,8 @@ const spec = (id, extra = 0) => {
 };
 const bog = TRAILS.find((t) => t.name === 'Bog Run');
 const [m0, m1] = bog.mud;
+// a point part way through the bog (the bog is a section of the trail: src/maps/trailpark.js), as a fraction of the trail
+const inBog = (f) => m0 + (m1 - m0) * f;
 const rocks = generateRocks(), trees = generateTrees(rocks);
 function newWorld() {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H; world.numSolverIterations = 8;
@@ -48,7 +50,7 @@ const settle = (car, n = 700) => { for (let i = 0; i < n; i++) car.step({ thrott
 
 // ---- 2. parked in the bog
 {
-  const s = bog.length * 0.45, res = {};
+  const s = bog.length * inBog(0.4), res = {};
   for (const [name, sp, aired] of [['stock', spec('lc70'), false], ['aired', spec('lc70'), true], ['heavy', spec('lc70', 800), false]]) {
     const W = newWorld(), car = place(W, sp, s);
     car.airedDown = aired;
@@ -61,7 +63,7 @@ const settle = (car, n = 700) => { for (let i = 0; i < n; i++) car.step({ thrott
 
 // ---- 3. spinning digs, rolling presses (on the field directly, one tyre for 2 s)
 {
-  const W = newWorld(), f = W.terrain.mud, p = pathPoint(bog, bog.length * 0.6), out = {};
+  const W = newWorld(), f = W.terrain.mud, p = pathPoint(bog, bog.length * inBog(0.7)), out = {};
   const run = (x, z, slip) => { for (let i = 0; i < 400; i++) f.work(x, z, p.tx, p.tz, 0.3, 0.5, 0.15, slip ? 0.2 : 1.0, slip, H); return f.sample(x, z, out) && { ...out }; };
   const a = run(p.x - p.tz * 1.5, p.z + p.tx * 1.5, 0), b = run(p.x + p.tz * 1.5, p.z - p.tx * 1.5, 4);
   console.log(`     rolling: rut ${a.r.toFixed(3)} dug ${a.e.toFixed(3)} churn ${a.w.toFixed(2)}; spinning 4 m/s: rut ${b.r.toFixed(3)} dug ${b.e.toFixed(3)} churn ${b.w.toFixed(2)}`);
@@ -150,11 +152,11 @@ function drive(car, s0, s1, secs, mode) {
   // biggest footprint) and into mud dug out to the floor: it settles. Measured as how far each
   // wheel still moves up and down over the last second (the solver's own micro-jitter on firm
   // ground is 1-4 mm; a damping instability would grow to centimetres and blow up).
-  const p = pathPoint(bog, bog.length * 0.5);
+  const p = pathPoint(bog, bog.length * inBog(0.5));
   for (const [name, slip, roll] of [['churned', 0, 100], ['dug-out', 20, 0]]) {
     const W = newWorld(), f = W.terrain.mud;
     for (let a = -3; a <= 3; a += 0.15) for (let l = -1.5; l <= 1.5; l += 0.15) f.work(p.x + p.tx * a - p.tz * l, p.z + p.tz * a + p.tx * l, p.tx, p.tz, 0.2, 0.2, 0.15, roll, slip, 0.5);
-    const car = place(W, spec('lc70', 800), bog.length * 0.5);
+    const car = place(W, spec('lc70', 800), bog.length * inBog(0.5));
     car.airedDown = true;
     const lo = [1e9, 1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9, -1e9];
     let ok = true;
@@ -167,10 +169,10 @@ function drive(car, s0, s1, secs, mode) {
     check(ok && move < 0.006, `settles without oscillating (${name})`);
   }
 }
-// ---- 7. parked in the bog (a 10% grade here) with the parking brake on, in neutral, for 20 s,
+// ---- 7. parked in the bog (on a grade of up to 12% here) with the parking brake on, in neutral, for 20 s,
 // after rolling to a stop on the footbrake (the drop from the spawn height settles first)
 {
-  const W = newWorld(), car = place(W, spec('lc70'), bog.length * 0.45);
+  const W = newWorld(), car = place(W, spec('lc70'), bog.length * inBog(0.4));
   car.dt.gear = 0;
   settle(car, 1000);
   const inp = { throttle: 0, brake: 0, steer: 0, handbrake: true };
@@ -184,7 +186,7 @@ function drive(car, s0, s1, secs, mode) {
     if (i >= 15 / H) { yLo = Math.min(yLo, p.y); yHi = Math.max(yHi, p.y); }
   }
   const p = car.chassis.translation(), creep = Math.hypot(p.x - p5.x, p.z - p5.z), sank = y10 - p.y, sink = car.wheelState.reduce((a, w) => a + w.sink, 0) / 4;
-  console.log(`     parked Cruiser on the 10% bog, parking brake, 20 s: sinkage ${sink.toFixed(3)} m, creep after 5 s ${(creep * 1000).toFixed(1)} mm, sank ${(sank * 1000).toFixed(1)} mm from 10 to 20 s, bounce over the last 5 s ${((yHi - yLo) * 1000).toFixed(1)} mm`);
+  console.log(`     parked Cruiser in the bog (up to 12% grade), parking brake, 20 s: sinkage ${sink.toFixed(3)} m, creep after 5 s ${(creep * 1000).toFixed(1)} mm, sank ${(sank * 1000).toFixed(1)} mm from 10 to 20 s, bounce over the last 5 s ${((yHi - yLo) * 1000).toFixed(1)} mm`);
   check(ok && creep < 0.02 && Math.abs(sank) < 0.01 && yHi - yLo < 0.005, 'parked in the bog it settles and sits still');
 }
 console.log(fails ? `${fails} FAILED` : 'all mud checks passed');
