@@ -70,6 +70,7 @@ export class AnchorFinder {
 
   // the world point the line is tied to: a strap round the trunk / rock on the side facing F, or the ring
   attach(a, F) {
+    if (a.attach) return a.attach(F); // [net] another player's truck picks its own hook point (src/net/session.js)
     const dx = F.x - a.x, dz = F.z - a.z, d = Math.hypot(dx, dz) || 1;
     let k = a.kind === 'post' ? 0 : a.kind === 'rock' ? a.r * 0.75 : a.r;
     const y = a.ground + a.h;
@@ -117,7 +118,8 @@ export class AnchorFinder {
     const q = car.chassis.rotation(), fwd = qrot(q, { x: 0, y: 0, z: -1 });
     const fl = Math.hypot(fwd.x, fwd.z) || 1, fx = fwd.x / fl, fz = fwd.z / fl;
     const out = [];
-    for (const a of this.near(F.x, F.z, ws.line)) {
+    const live = this.dynamic ? this.dynamic() : null; // [net] other players' trucks (src/net/session.js), else none
+    for (const a of live ? this.near(F.x, F.z, ws.line).concat(live) : this.near(F.x, F.z, ws.line)) {
       const dx = a.x - F.x, dz = a.z - F.z, dh = Math.hypot(dx, dz);
       if (dh > ws.line - ANCHOR.SPARE || dh < ANCHOR.MIN) continue;
       const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / dh)));

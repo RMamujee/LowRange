@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { resolveAppPath, isAllowedExternal } = require('../electron/policy.cjs');
+const { resolveAppPath, isAllowedExternal, isAllowedNet } = require('../electron/policy.cjs');
 
 let fails = 0;
 const check = (name, got, want) => {
@@ -57,6 +57,10 @@ const deny = [
 ];
 for (const u of allow) check(`allow ${u}`, isAllowedExternal(u), true);
 for (const u of deny) check(`deny ${u}`, isAllowedExternal(u), false);
+
+// ---- multiplayer signalling (let out only after the player opens Multiplayer: main.cjs netOn) ----
+for (const u of ['wss://relay.example.net/', 'wss://nostr.example.org:443/path']) check(`net allow ${u}`, isAllowedNet(u), true);
+for (const u of ['ws://relay.example.net/', 'https://relay.example.net/', 'wss://user:pw@relay.example.net/', 'wss://localhost/', 'file:///x', 'not a url', '']) check(`net deny ${u}`, isAllowedNet(u), false);
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

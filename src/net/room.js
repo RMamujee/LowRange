@@ -1,0 +1,152 @@
+// A room: the other players, what they told us, their snapshots, and the rules for what we accept
+// from them. Sits on a transport (src/net/transport.js); knows nothing about three.js or the DOM.
+//
+// Untrusted input: every message goes through a per-peer rate limit (token buckets), then
+// protocol.checkMsg / decodeState; anything else is dropped. A peer that keeps flooding is ignored for
+// the rest of the session. Peers are keyed by the transport's id (one data channel each, so a peer
+// cannot speak for another). At most MAX_PEERS others: newcomers past that get 'full'. A peer on
+// another protocol version gets 'bad' once and is listed, not heard.
+import { PROTO, MAX_PEERS, checkMsg, decodeState, newSnap, Bucket, STATE_BYTES_HOOKED } from './protocol.js';
+import { SnapBuffer } from './interp.js';
+
+export const ROOM = {
+  PING_EVERY: 2000,     // ms
+  SILENT: 20000,        // ms without anything from a peer: it is gone (tab killed, network lost)
+  HELLO_WAIT: 8000,     // ms after connecting without a hello: listed as not answering
+  STATE_RATE: 30, STATE_BURST: 45,   // snapshots per second a peer may send us
+  MSG_RATE: 8, MSG_BURST: 24,        // room messages per second
+  FLOOD: 400,           // messages dropped by the limiter before a peer is ignored for good
+};
+
+export class Room {
+  // transport: from createTransport; me(): { name, map, car, run }; ids: Set of rig ids we can draw;
+  // on: { join(p), leave(p), info(p), run(p, m), tow(p, m), line(p, m), full(), error(e) }
+  constructor({ transport, me, ids, on = {}, now = () => performance.now() }) {
+    this.t = transport; this.me = me; this.ids = ids; this.on = on; this.now = now;
+    this.peers = new Map();
+    this.ignored = new Set();
+    this.scratch = newSnap();
+    this.lastPing = 0;
+    this.left = false;
+  }
+  get selfId() { return this.t.selfId; }
+
+  start() {
+    const t = this.t;
+    t.onPeerJoin((id) => this.peerJoin(id));
+    t.onPeerLeave((id) => this.peerLeave(id, 'left'));
+    t.onMsg((raw, id) => this.gotMsg(raw, id));
+    t.onState((raw, id) => this.gotState(raw, id));
+  }
+
+  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '' }; }
+  // our name / map / truck changed
+  broadcastInfo() { if (!this.left) this.t.sendMsg(this.hello('info')); }
+
+  peerJoin(id) {
+    if (this.left || this.peers.has(id) || typeof id !== 'string') return;
+    if (this.ignored.has(id)) return;
+    if (this.peers.size >= MAX_PEERS) { this.t.sendMsg({ t: 'full' }, id); return; }
+    const now = this.now();
+    const p = {
+      id, name: '', map: null, car: null, v: null, state: 'connecting', ping: null, joinedAt: now, lastSeen: now,
+      buf: new SnapBuffer(), bState: new Bucket(ROOM.STATE_RATE, ROOM.STATE_BURST), bMsg: new Bucket(ROOM.MSG_RATE, ROOM.MSG_BURST),
+      line: null, run: '', pinging: false, snaps: 0,
+    };
+    this.peers.set(id, p);
+    this.t.sendMsg(this.hello(), id);
+    this.on.join?.(p);
+  }
+
+  peerLeave(id, why) {
+    const p = this.peers.get(id);
+    if (!p) return;
+    this.peers.delete(id);
+    p.buf.clear();
+    this.on.leave?.(p, why);
+  }
+
+  flooded(p) {
+    if (p.bState.dropped + p.bMsg.dropped < ROOM.FLOOD) return false;
+    this.ignored.add(p.id);
+    this.peerLeave(p.id, 'ignored');
+    return true;
+  }
+
+  gotMsg(raw, id) {
+    const p = this.peers.get(id);
+    if (!p || this.left) return;
+    if (!p.bMsg.take(this.now())) { this.flooded(p); return; }
+    const m = checkMsg(raw, this.ids);
+    if (!m) return;
+    p.lastSeen = this.now();
+    if (m.t === 'hello' || m.t === 'info') {
+      p.v = m.v;
+      if (m.v !== PROTO) {
+        if (p.state !== 'version') { p.state = 'version'; this.t.sendMsg({ t: 'bad', v: PROTO }, id); this.on.info?.(p); }
+        return;
+      }
+      const first = p.state !== 'ok';
+      const carChanged = JSON.stringify(p.car) !== JSON.stringify(m.car);
+      p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run;
+      if (carChanged || first) p.buf.clear();
+      if (m.t === 'hello' && first) this.t.sendMsg(this.hello('info'), id); // answer a late joiner's hello with ours
+      this.on.info?.(p, { first, carChanged });
+      return;
+    }
+    if (m.t === 'bad') { if (p.state !== 'version') { p.state = 'version'; p.v = m.v; this.on.info?.(p); } return; }
+    if (m.t === 'full') { this.on.full?.(); return; }
+    if (m.t === 'bye') { this.peerLeave(id, 'left'); return; }
+    if (p.state !== 'ok') return;
+    if (m.t === 'run') this.on.run?.(p, m);
+    else if (m.t === 'tow') this.on.tow?.(p, m);
+    else if (m.t === 'line') {
+      // a line target must be someone in this room (or us), never an arbitrary id
+      if (m.target !== null && m.target !== this.selfId && !this.peers.has(m.target)) m.target = null;
+      p.line = m.target === null ? null : { target: m.target, end: m.end };
+      this.on.line?.(p, m);
+    }
+  }
+
+  gotState(raw, id) {
+    const p = this.peers.get(id);
+    if (!p || this.left) return;
+    const now = this.now();
+    if (!p.bState.take(now)) { this.flooded(p); return; }
+    if (p.state !== 'ok') return;
+    const n = raw && (raw.byteLength ?? raw.length);
+    if (!(n > 0 && n <= STATE_BYTES_HOOKED)) return;
+    if (!decodeState(raw, this.scratch)) return;
+    if (p.car && this.scratch.cfg !== p.car.cfg) return; // a snapshot of a truck we don't have the look of yet
+    p.lastSeen = now; p.snaps++;
+    p.buf.push(this.scratch, now);
+  }
+
+  sendState(bytes) { if (!this.left) this.t.sendState(bytes); }
+  send(m, id) { if (!this.left) this.t.sendMsg(m, id); }
+
+  // per frame: pings, silent peers
+  tick() {
+    const now = this.now();
+    for (const p of this.peers.values()) {
+      if (now - p.lastSeen > ROOM.SILENT) { this.peerLeave(p.id, 'lost'); continue; }
+      if (p.state === 'connecting' && now - p.joinedAt > ROOM.HELLO_WAIT) p.state = 'silent';
+    }
+    if (now - this.lastPing > ROOM.PING_EVERY) {
+      this.lastPing = now;
+      for (const p of this.peers.values()) {
+        if (p.pinging || p.state === 'version') continue;
+        p.pinging = true;
+        Promise.resolve().then(() => this.t.ping(p.id)).then((ms) => { if (Number.isFinite(ms)) { p.ping = Math.max(0, Math.round(ms)); p.lastSeen = this.now(); } }).catch(() => {}).finally(() => { p.pinging = false; });
+      }
+    }
+  }
+
+  async leave() {
+    if (this.left) return;
+    try { this.t.sendMsg({ t: 'bye' }); } catch { /* closing anyway */ }
+    this.left = true;
+    for (const id of [...this.peers.keys()]) this.peerLeave(id, 'left');
+    try { await this.t.leave(); } catch { /* already closed */ }
+  }
+}

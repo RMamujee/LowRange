@@ -18,6 +18,11 @@ import { runEnds } from '../trail_lookup.js';
 import { BIGMAP, BIGMAP_SIZE } from './layout.js';
 import { P, mk, rect, px, board, paper, inset, shape, tiny, sign, text, measure, fitText, wrapText, nice, LINE, bayer, clamp, diffSym, tick, fmtT, fmtLap, rotSprite, spriteFrom } from './px.js';
 
+// [net] other players on this map: { x, z, color } (filled by src/net/session.js each frame; empty
+// outside a room). Drawn as a coloured pip with an ink rim on the minimap and the big map.
+export const PEER_MARKS = [];
+function peerPip(g, x, y, color) { rect(g, x - 3, y - 3, 7, 7, P.ol); rect(g, x - 2, y - 2, 5, 5, color); px(g, x - 2, y - 2, P.paper); }
+
 // ------------------------------------------------------------------ terrain bake
 // Four-tone ramp (highlight, base, shade, deep) from a surface's MAT_INFO colour: desaturated a little and
 // pulled 18% towards the parchment so the big areas sit back (ART_STYLE comfort rule), shades hue-shifted warm.
@@ -274,6 +279,7 @@ export function drawMinimap(g, x, y, S, { bases, p, heading, waypoints, raceCp, 
       rect(g, Math.round(wx) - 3, Math.round(wy) - 3, 7, 7, P.ol); rect(g, Math.round(wx) - 2, Math.round(wy) - 2, 5, 5, i === 0 ? P.red : P.paper);
     }
   });
+  for (const m of PEER_MARKS) { const [mx, my] = toV(m.x, m.z); if (mx >= x + 3 && mx < x + S - 3 && my >= y + 3 && my < y + S - 3) peerPip(g, mx, my, m.color); } // [net]
   g.restore();
   rotSprite(g, ARROW_S, x + S / 2, y + S / 2, -heading);
 }
@@ -483,6 +489,7 @@ export class BigMap {
     for (const [s, cx, y0, col, padL, tickMark] of labels) { const w = labelBox(g, s, cx, y0, col, padL); if (tickMark) tick(g, Math.round(cx - w / 2) + 3, y0 + 3); }
     this.waypoints.list.forEach((w, i) => { const [wx, wy] = wps[i]; flagPin(g, wx, wy, i + 1, i === 0); });
     if (hoverTag) labelBox(g, hoverTag[0], hoverTag[1], hoverTag[2], P.text);
+    for (const m of PEER_MARKS) { const [qx, qy] = V(m.x, m.z); peerPip(g, Math.round(qx), Math.round(qy), m.color); } // [net] other players
     rotSprite(g, ARROW_L, ppx, ppy, -st.heading);
     g.restore();
     // scale bar, on its own small plate

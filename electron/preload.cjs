@@ -20,4 +20,5 @@ contextBridge.exposeInMainWorld('lowrange', Object.freeze({
     return () => ipcRenderer.removeListener('lowrange:fullscreen-changed', h);
   },
   quit: () => ipcRenderer.send('lowrange:quit'),
+  enableNetwork: () => ipcRenderer.invoke('lowrange:enable-net'), // multiplayer: lets the signalling relays' connections out
 }));
