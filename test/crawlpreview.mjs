@@ -2,7 +2,7 @@
 // coloured by how far it stands above the ground (raycast, as test/trailaudit.mjs), the trail's
 // corridor (path cells) tinted, the reference line (centreline, the easy line) in white and any
 // harder lines the map lists (t.lines) in orange / red. Writes one PNG per trail.
-// usage: MAP=jungle node test/crawlpreview.mjs <outdir> [prefix] [trailIndex]
+// usage: MAP=jungle [S0=<s> S1=<s>] node test/crawlpreview.mjs <outdir> [prefix] [trailIndex]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -34,17 +34,18 @@ function png(w, h, rgb) {
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
-// rock height ramp: < 0.15 m pale, then yellow, orange, red, magenta (0.15 m steps to 0.75 m), white over
-const RAMP = [[0.15, [205, 195, 170]], [0.3, [240, 214, 60]], [0.45, [242, 150, 40]], [0.6, [222, 60, 40]], [0.75, [170, 40, 150]], [99, [60, 20, 80]]];
+// rock height ramp: < 0.06 m grey, < 0.15 m pale, then yellow, orange, red, magenta (0.15 m steps to 0.75 m), white over
+const RAMP = [[0.06, [190, 190, 190]], [0.15, [225, 225, 215]], [0.3, [240, 214, 60]], [0.45, [242, 150, 40]], [0.6, [222, 60, 40]], [0.75, [170, 40, 150]], [99, [60, 20, 80]]];
 const rampAt = (u) => RAMP.find(([lim]) => u < lim)[1];
 
 const only = process.argv[4] !== undefined ? [TRAILS[+process.argv[4]]] : TRAILS.filter((t) => t.graded !== false);
 for (const t of only) {
   const ti = TRAILS.indexOf(t), pid = ROADS.length + ti;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (const p of t.pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+  const S0 = +(process.env.S0 ?? 0), S1 = +(process.env.S1 ?? 1e9); // (S0 / S1: only that stretch of the trail, at up to 10 px/m)
+  for (const p of t.pts) { if (p.s < S0 || p.s > S1) continue; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
   const pad = 22; x0 -= pad; x1 += pad; z0 -= pad; z1 += pad;
-  const mpp = Math.max(0.25, Math.max(x1 - x0, z1 - z0) / 900);
+  const mpp = Math.max(process.env.S0 ? 0.1 : 0.25, Math.max(x1 - x0, z1 - z0) / 900);
   const W = Math.ceil((x1 - x0) / mpp), H = Math.ceil((z1 - z0) / mpp), img = Buffer.alloc(W * H * 3);
   for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
     const x = x0 + (px + 0.5) * mpp, z = z0 + (py + 0.5) * mpp;
@@ -67,7 +68,7 @@ for (const t of only) {
     for (let s = 0; s < t.length; s += mpp * 2) { const lat = fn(s); if (lat === null) continue; const p = pathPoint(t, s); dot(p.x - p.tz * lat, p.z + p.tx * lat, LC[name], 0); }
   }
   for (const end of [3, t.length - 3]) { const p = pathPoint(t, end); dot(p.x, p.z, [40, 220, 255], 2); }
-  const file = path.join(out, `${prefix}${process.env.MAP}_${t.name.toLowerCase().replace(/[^a-z]+/g, '_')}.png`);
+  const file = path.join(out, `${prefix}${process.env.MAP}_${t.name.toLowerCase().replace(/[^a-z]+/g, '_')}${process.env.S0 ? `_${S0}-${Math.min(S1, Math.round(t.length))}` : ''}.png`);
   fs.writeFileSync(file, png(W, H, img));
   console.log(`${t.name}: ${W}x${H} px at ${mpp.toFixed(2)} m/px -> ${file}`);
 }

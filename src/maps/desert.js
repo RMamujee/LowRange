@@ -153,12 +153,17 @@ function mesa(x, z, M) {
 }
 // canyons: cut a floor (rising linearly from f0 to f1 above the basin) with steep walls into
 // whatever stands there. halfW: floor half-width; wall: wall slope (rise / run)
+// Knucklebone Canyon's line: S-bends through Anvil Mesa (about 290 m of canyon), and its floor
+// half-width by arc length: 6.5 m in the narrows, 11.5 m where a braid opens round a fin (canyon s
+// is about 17 m behind the trail's s)
+const KNUCKLE = [[324, 206], [340, 185], [318, 165], [340, 140], [316, 115], [340, 90], [316, 65], [338, 40], [322, 15], [334, -4]];
+const KNUCKLE_W = [[0, 6.5]];
+for (const [a, b] of [[63, 103], [178, 218]]) KNUCKLE_W.push([a - 20, 6.5], [a - 10, 11.5], [b + 10, 11.5], [b + 20, 6.5]);
 const CANYON_DEFS = [
   // Knucklebone Canyon: a braided slot through Anvil Mesa (the black crawl): pinches 12-13 m wide
   // between braids up to 23 m wide, where rock fins split the floor into channels (widths: half-width
   // of the floor by arc length along the canyon)
-  { name: 'Knucklebone Canyon', pts: [[324, 206], [334, 186], [320, 156], [342, 124], [322, 92], [345, 58], [325, 26], [334, -4]], wall: 3.2, f0: 0, f1: 0,
-    widths: [[0, 6.5], [12, 6.5], [22, 11.5], [70, 11.5], [80, 6.5], [88, 6.5], [98, 11.5], [146, 11.5], [156, 6.5], [164, 6.5], [174, 11.5], [222, 11.5], [232, 6.5]] }, // (each braid opens about 10 m before its crux, so the slot lines can line up)
+  { name: 'Knucklebone Canyon', pts: KNUCKLE, wall: 3.2, f0: 0, f1: 0, widths: KNUCKLE_W }, // (each braid opens about 10 m before its crux, so the channels line up)
   // the Redwall ravine: a gully climbing into the mesa from the west, floor rising to the top (the staircase)
   { name: 'Redwall Ravine', pts: [[150, 429], [170, 425], [198, 414], [225, 400], [250, 392], [272, 388]], halfW: 9.5, wall: 2.6, f0: 0.3, f1: 33.5 }, // (19 m floor: three lanes of steps)
 ];
@@ -287,116 +292,59 @@ const ROAD_DEFS = [
   { name: 'Saffron Spur', width: 8, pts: [[90, -38], [92, -76], [95, -110]] },
 ];
 // Rated trails. kind 'crawl': graded corridor with rocks (rockKit); kind 'dunes': not graded at
-// all, it follows the sand (marker posts, gates and the timer only).
+// all, it follows the sand (marker posts, gates and the timer only). The crawls are wide
+// (src/maps/widecrawl.js): one rating per trail, the whole corridor at it; crux parts: ledges,
+// garden, steps, holes, camber (with another part), slab, notches, fin.
+const X = (name, f, len = 16, o = {}) => ({ name, f, len, ...o });
+const POTHOLES = { spacing: 3.8, pitch: 4.4 }; // (slickrock potholes: the 2 m grid needs them wide)
 const TRAIL_DEFS = [
   { name: 'Saffron Sea Crossing', diff: 'blue', kind: 'dunes', width: 10,
     waypoints: [[95, -112], [148, -185], [268, -277], [399, -318], [468, -170]] },
-  // Coyote Wash: meandering across the fans east of Needle Butte to the Basin Loop; the easy line (centre) for every rig: 0.12-0.16 m ledges and
-  // crawl rocks under 0.2 m (the Rally Sedan's floor is 0.25 m); hard 0.26-0.3 m; extreme 0.38-0.42.
+  // Coyote Wash (green): meandering across the fans east of Needle Butte to the Basin Loop: sandstone
+  // ledges, cobble gardens, a dry fall, cut banks; sand between the rocks.
   { name: 'Coyote Wash', diff: 'green', width: 5.6, maxGrade: 0.17,
     pts: [[-140, 150], [-98, 190], [-160, 226], [-100, 262], [-96, 310], [-150, 352], [-96, 392], [-150, 430], [-118, 470]], // (east of Needle Butte, to the Basin Loop)
     cross: { k: 0.8, up: 0.1, down: 0.1, from: 2.4 },
-    crawl: { base: [5.5, 5.5], cruxes: [
-      { name: 'Wash Steps', at: 0.12, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.12, 0.16], skew: 0.3, alt: true },
-        { line: 'hard', lat: 5, f: 'ledge', n: 2, top: [0.26, 0.3], skew: -0.25, alt: true },
-        { line: 'extreme', lat: -5, f: 'ledge', n: 2, top: [0.38, 0.42], skew: 0.2, alt: true }] },
-      { name: 'Cobbles', at: 0.28, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.16, every: 3 },
-        { line: 'hard', lat: -5.2, f: 'boulders', size: [0.5, 0.8], gap: 2.8, top: 0.32 }] },
-      { name: 'Cut Bank', at: 0.44, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.14, every: 4 },
-        { line: 'hard', lat: 5, f: 'camber', tilt: 0.18, from: 2.6, crawl: { top: 0.22, every: 3.5 } },
-        { line: 'extreme', lat: -5, f: 'holes', depth: 0.32 }] },
-      { name: 'Dry Falls', at: 0.6, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'slab', h: 0.6, up: 0.18, down: 0.2, side: 0.4 },
-        { line: 'hard', lat: -5, f: 'ledge', n: 3, top: [0.26, 0.3], skew: 0.3, alt: true },
-        { line: 'extreme', lat: 5, f: 'slab', h: 1.2, up: 0.42, down: 0.45, side: 0.8 }] },
-      { name: 'Rock Garden', at: 0.78, len: 18, lanes: [
-        { line: 'easy', lat: 0, w: 7, f: 'boulders', size: [0.8, 1.3], gap: 2.4, top: 0.6, keep: 1.8, crawl: { top: 0.16, every: 3.2 } },
-        { line: 'hard', lat: 6.2, f: 'boulders', size: [0.6, 0.9], gap: 2.6, top: 0.38 }] },
-      { name: 'Washout', at: 0.9, len: 12, lanes: [
-        { line: 'easy', lat: 0, f: 'holes', depth: 0.14, every: 4 },
-        { line: 'hard', lat: -5, f: 'ledge', n: 2, top: [0.26, 0.3], skew: -0.3, alt: true }] },
+    crawl: { base: [6, 6], cruxes: [
+      X('Wash Steps', 'ledges'), X('Cobbles', 'garden', 18), X('Cut Bank', 'camber+garden', 16), X('Dry Falls', 'slab', 18, { slab: { h: 0.6, up: 0.2, down: 0.22 } }),
+      X('Rock Garden', 'garden', 18), X('Washout', 'holes', 16, { holes: POTHOLES }), X('Sandstone Steps', 'ledges', 16), X('Boulder Choke', 'garden', 18),
+      X('Fan Ledges', 'ledges', 14), X('Lean Bank', 'camber+ledges', 16), X('Cobble Run', 'garden', 18), X('Last Pour', 'ledges', 14),
     ] } },
-  // Whaleback Slickrock: over the dome and back, the tread following the slab (follow 0.7). Easy line
-  // ledges 0.26-0.30 m and the dome's own slabs; hard 0.36-0.40 m, steeper slab faces, an off-camber
-  // traverse; extreme 0.45-0.50 m ledges and the steepest faces.
+  // Whaleback Slickrock (blue): over the dome and back, the tread following the slab (follow 0.7):
+  // slickrock ledges, potholes, off-camber traverses, a spine to climb, boulder gardens.
   { name: 'Whaleback Slickrock', diff: 'blue', width: 6, maxGrade: 0.42, follow: 0.7,
     pts: [[-420, 300], [-380, 330], [-338, 358], [-300, 376], [-262, 362], [-250, 330], [-276, 305], [-240, 288], [-210, 300], [-185, 312], [-170, 345], [-176, 410], [-185, 478]],
     cross: { k: 1, up: 0.22, down: 0.22, from: 2.4 },
-    crawl: { base: [6, 6], cruxes: [
-      { name: 'Slab Toe', at: 0.1, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.26, 0.3], skew: 0.3, alt: true },
-        { line: 'hard', lat: 5, f: 'slab', h: 1.0, up: 0.4, down: 0.45, side: 0.7 },
-        { line: 'extreme', lat: -5, f: 'ledge', n: 2, top: [0.45, 0.5], skew: -0.25, alt: true }] },
-      { name: 'Potholes', at: 0.24, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'holes', depth: 0.2, every: 4 },
-        { line: 'hard', lat: -5.2, f: 'holes', depth: 0.42, crawl: { top: 0.3, every: 3.2 } },
-        { line: 'extreme', lat: 5.2, f: 'boulders', size: [0.8, 1.1], gap: 2.2, top: 0.5 }] },
-      { name: 'Camber Traverse', at: 0.38, len: 20, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.26, every: 3 },
-        { line: 'hard', lat: 5.2, f: 'camber', tilt: 0.24, from: 2.6 },
-        { line: 'extreme', lat: -5.2, f: 'camber', tilt: 0.32, from: 2.6 }] },
-      { name: 'Dome Ledges', at: 0.52, len: 16, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.26, 0.3], skew: -0.3, alt: true },
-        { line: 'hard', lat: -5, f: 'ledge', n: 2, top: [0.36, 0.4], skew: 0.3, alt: true },
-        { line: 'extreme', lat: 5, f: 'ledge', n: 2, top: [0.45, 0.5], skew: 0.2, alt: true }] },
-      { name: 'Whale Spine', at: 0.66, len: 18, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.26, every: 3 },
-        { line: 'hard', lat: 5, f: 'slab', h: 1.3, up: 0.45, down: 0.5, side: 0.8 },
-        { line: 'extreme', lat: -5.4, f: 'notch', top: 0.45, gap: 1.0, every: 6 }] },
-      { name: 'Slickrock Garden', at: 0.82, len: 18, lanes: [
-        { line: 'easy', lat: 0, w: 7, f: 'boulders', size: [0.7, 1.1], gap: 2.4, top: 0.55, keep: 1.75, crawl: { top: 0.26, every: 2.8 } },
-        { line: 'hard', lat: -6, f: 'boulders', size: [0.6, 0.9], gap: 2.4, top: 0.4 }] },
+    crawl: { base: [6.5, 6.5], cruxes: [
+      X('Slab Toe', 'ledges'), X('Potholes', 'holes', 18, { holes: POTHOLES }), X('Camber Traverse', 'camber+garden', 20), X('Dome Ledges', 'ledges', 16),
+      X('Whale Spine', 'slab', 18, { slab: { h: 1.0, up: 0.32, down: 0.36 } }), X('Slickrock Garden', 'garden', 18), X('Fin Steps', 'ledges', 16),
+      X('Cross Slope', 'camber+ledges', 18), X('Boulder Dome', 'garden', 18), X('Tail Ledges', 'ledges', 14),
     ] } },
-  // Knucklebone Canyon: down the braided slot. In each braid a rock fin splits the floor: the main
-  // channel (easy line, ledges 0.28-0.32 m), a slot along the far wall (hard: chockstones,
-  // V-notches, 0.38-0.42 m ledges) and an open bench on the other side (extreme: 0.48-0.52 m
-  // ledges, a slab, big boulders); between the braids the canyon pinches to 13 m.
+  // Knucklebone Canyon (black): down the braided slot. In each braid a rock fin splits the floor in two
+  // channels, both filled wall to wall; between the braids the canyon pinches to 13 m.
   { name: 'Knucklebone Canyon', diff: 'black', width: 5.2, maxGrade: 0.3, wideShoulder: 2,
-    pts: [[318, 222], [324, 206], [334, 186], [320, 156], [342, 124], [322, 92], [345, 58], [325, 26], [334, -4], [328, -30], [316, -52]],
+    pts: [[318, 222], ...KNUCKLE, [352, -14], [378, -8], [400, 12], [420, -6], [410, -32], [382, -40], [354, -38], [338, -54]], // (then a loop over the boulder fan below the mesa to Dune Road)
     cross: { k: 0.3, up: 0.1, down: 0.1, from: 2.4 },
-    crawl: { base: [5, 5], cruxes: [
-      { name: 'Canyon Mouth', s: 30, len: 12, lanes: [
-        { line: 'easy', lat: 0, f: 'crawl', top: 0.28, every: 2.4 },
-        { line: 'hard', lat: -4.6, w: 3.6, f: 'boulders', size: [0.7, 1.0], gap: 2.3, top: 0.42 }] },
-      { name: 'The Narrows', s: 64, len: 32, lanes: [
-        { f: 'fin', lat: 4.9, w: 2.4, h: 3.2 },
-        { line: 'easy', lat: -0.6, w: 5, f: 'ledge', n: 3, top: [0.28, 0.32], skew: 0.3, alt: true },
-        { line: 'hard', lat: 8.8, w: 3.4, f: 'boulders', size: [0.5, 0.8], gap: 2.7, top: 0.4 },
-        { line: 'extreme', lat: -7.4, w: 4, f: 'ledge', n: 3, top: [0.48, 0.52], skew: -0.25, alt: true }] },
-      { name: 'First Gate', s: 100, len: 10, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', top: 0.3, skew: 0.35 },
-        { line: 'hard', lat: 3.9, w: 3.4, f: 'ledge', top: 0.42, skew: -0.3 }] },
-      { name: 'Chockstone Slot', s: 140, len: 32, lanes: [
-        { f: 'fin', lat: -4.9, w: 2.4, h: 3.4 },
-        { line: 'easy', lat: 0.6, w: 7, f: 'boulders', size: [0.9, 1.4], gap: 2.2, top: 0.7, keep: 1.75, crawl: { top: 0.28, every: 2.6 } },
-        { line: 'hard', lat: -8.8, w: 3.4, f: 'notch', top: 0.42, gap: 1.0, every: 6 },
-        { line: 'extreme', lat: 7.4, w: 4, f: 'slab', h: 1.3, up: 0.45, down: 0.55, side: 0.9 }] },
-      { name: 'Second Gate', s: 176, len: 10, lanes: [
-        { line: 'easy', lat: 0, f: 'notch', top: 0.32, gap: 1.2, every: 5 },
-        { line: 'hard', lat: -3.9, w: 3.4, f: 'ledge', top: 0.42, skew: 0.3 }] },
-      { name: 'The Knuckles', s: 216, len: 32, lanes: [
-        { f: 'fin', lat: 4.9, w: 2.4, h: 3.0 },
-        { line: 'easy', lat: -0.6, w: 5, f: 'holes', depth: 0.32, crawl: { top: 0.28, every: 2.8 } },
-        { line: 'hard', lat: 8.8, w: 3.4, f: 'ledge', n: 3, top: [0.38, 0.42], skew: 0.2, alt: true },
-        { line: 'extreme', lat: -7.4, w: 4, f: 'boulders', size: [1.0, 1.4], gap: 2.2, top: 0.55 }] },
-      { name: 'Spillway', s: 272, len: 14, lanes: [
-        { line: 'easy', lat: 0, f: 'ledge', n: 2, top: [0.28, 0.32], skew: -0.3, alt: true },
-        { line: 'hard', lat: 5, f: 'ledge', n: 2, top: [0.38, 0.42], skew: 0.3, alt: true },
-        { line: 'extreme', lat: -5, f: 'ledge', n: 2, top: [0.48, 0.52], skew: 0.2, alt: true }] },
+    crawl: { base: [5.5, 5.5], cruxes: [
+      X('Canyon Mouth', 'garden', 14, { s: 34 }), X('Boulder Bend', 'ledges', 14, { s: 58 }),
+      X('The Narrows', 'fin+ledges', 40, { s: 100, fin: { lat: 4.9, w: 2.4, h: 3.2 }, w: [10.5, 10.5] }),
+      X('First Gate', 'ledges', 12, { s: 136 }), X('Chute', 'garden', 16, { s: 162 }),
+      X('Chockstone Slot', 'fin+garden', 40, { s: 215, fin: { lat: -4.9, w: 2.4, h: 3.4 }, garden: { dense: 0.8 }, w: [10.5, 10.5] }),
+      X('Second Gate', 'notches', 12, { s: 252 }), X('Pour-off', 'ledges', 14, { s: 280 }),
+      X('Outwash', 'garden', 18, { s: 320 }), X('Fan Ledges', 'ledges', 16, { s: 350 }), X('Choke', 'garden', 18, { s: 380 }),
+      X('Third Gate', 'notches', 12, { s: 408 }), X('Lower Steps', 'ledges', 16, { s: 434 }), X('Spillway', 'camber+ledges', 16, { s: 462, side: 1 }), X('Last Garden', 'garden', 14, { s: 488 }),
     ] } },
-  // Redwall Stairway: every step band is split into three lanes side by side across the ravine
-  // floor (locked at both ends by big rocks): the easy lane 0.1 m under the band's rise and never over
-  // 0.38 m (the rest a ramp behind), the hard lane the full rise to 0.5 m, the extreme lane a 0.12 m
-  // lip proud of the tread behind, to 0.6 m.
-  { name: 'Redwall Stairway', diff: 'dblack', width: 5.4, maxGrade: 0.34, steps: { seed: 77, from: 20, to: 14, every: 9.5, rise: [0.45, 0.62], depth: 3.4 },
-    pts: [[114, 428], [140, 431], [170, 425], [198, 414], [225, 400], [250, 392], [272, 388], [292, 380]],
+  // Redwall Stairway (double black): every step band split into pieces with different faces across
+  // the ravine floor (0.44-0.54 m, locked at both ends by big rocks), boulders on the treads between;
+  // then on across the top of Redwall Mesa: slickrock ledges, boulder gardens, notches.
+  { name: 'Redwall Stairway', diff: 'dblack', width: 5.4, maxGrade: 0.34, steps: { seed: 77, from: 20, until: 176, every: 9.5, rise: [0.46, 0.54], depth: 3.4 },
+    pts: [[114, 428], [140, 431], [170, 425], [198, 414], [225, 400], [250, 392], [272, 388], [292, 380], [325, 372], [365, 385], [398, 415], [405, 455], [380, 490], [340, 500], [305, 485], [295, 455]],
     cross: { k: 0.2, up: 0.08, down: 0.08, from: 2.4 },
-    crawl: { base: [5, 5], ends: 10, cruxes: [
-      { name: 'The Stairway', at: 0.5, len: 999, lanes: [
-        { line: 'easy', lat: 0, w: 4.2, less: 0.1, max: 0.38 }, { line: 'hard', lat: 4.6, w: 4, max: 0.5 }, { line: 'extreme', lat: -4.6, w: 4, lip: 0.12, max: 0.6 }] },
+    crawl: { base: [6, 6], ends: 10, cruxes: [
+      X('The Stairway', 'steps+garden', 166, { s: 98, garden: { pitch: 4.5 } }),
+      X('Rim Ledges', 'ledges', 16, { s: 205 }), X('Mesa Garden', 'garden', 18, { s: 235 }), X('Cap Rock', 'slab', 18, { s: 265, slab: { h: 1.0, up: 0.34, down: 0.38 } }),
+      X('Joint Cracks', 'notches', 14, { s: 293 }), X('Slickrock Lean', 'camber+ledges', 18, { s: 322 }), X('Boulder Top', 'garden', 18, { s: 352 }),
+      X('Pothole Bench', 'holes', 16, { s: 380, holes: POTHOLES }), X('Top Ledges', 'ledges', 16, { s: 408 }), X('Last Garden', 'garden', 18, { s: 438 }), X('Eagle Steps', 'ledges', 16, { s: 470 }),
     ] } },
 ];
 
@@ -507,7 +455,7 @@ function buildPath(def, kind, prior) {
     const idx = (s) => { let i = 0; while (i < n - 1 && pts[i].s < s) i++; return i; };
     const g0 = (s) => { const a = idx(s - 3), b = idx(s + 4); return Math.abs(hs[b] - hs[a]) / Math.max(1, pts[b].s - pts[a].s); };
     steps = [];
-    for (let s = sp.from; s < L - sp.to; s += sp.every * (0.85 + R() * 0.3)) steps.push({ s, rise: Math.min(lerp(sp.rise[0], sp.rise[1], R()), stepCap(Math.max(0, g0(s) - 0.08))), depth: sp.depth });
+    for (let s = sp.from; s < (sp.until ?? L - sp.to); s += sp.every * (0.85 + R() * 0.3)) steps.push({ s, rise: Math.min(lerp(sp.rise[0], sp.rise[1], R()), stepCap(Math.max(0, g0(s) - 0.08))), depth: sp.depth });
     const Rtot = steps.reduce((a, q) => a + q.rise, 0), sA = steps[0].s, sB = steps.at(-1).s + sp.depth;
     hs = hs.map((h, i) => {
       const s = pts[i].s;
@@ -689,9 +637,12 @@ function bake() {
               : p.diff === 'blue' ? (p.follow ? (tn > 0.45 ? MAT.GRAVEL : MAT.ROCK) : (tn > 0.2 ? MAT.DIRT : MAT.ROCK))
               : (tn > 0.4 ? MAT.GRAVEL : MAT.ROCK);
             if (p.wide) {
-              // the cruxes' slabs and shelves are bare rock; the corridor off the easy line a step darker, so the worn line reads lighter
-              if (shapeAt(p, best.s, best.lat, 1.8).rock) mat = MAT.ROCK;
-              wideTone = Math.round(60 * smooth(1.2, 2.6, Math.abs(best.lat)));
+              // the cruxes' slabs and shelves are bare rock; drifted sand between the rocks of the gardens
+              // (a look: no deep sand on a trail); no lighter worn line (there is no one line)
+              const sh = shapeAt(p, best.s, best.lat, 1.8);
+              if (sh.rock) mat = MAT.ROCK;
+              else if (sh.zone === 'garden' && tn < -0.05) mat = MAT.SAND;
+              wideTone = 40;
             }
           }
         } else if (W > 0.3 && (mat === MAT.SAND)) { depth *= 1 - W; }
@@ -773,13 +724,13 @@ const CRAWL = {
   black:  { every: 2.6, min: 0.7,  max: 1.6, top: 0.7,  ledgeEvery: 13, ledgeH: [0.45, 0.6], lane: 1.4, notch: 0.18, notchTop: 0.5, crawl: 0.6, crawlTop: 0.36, embed: { every: 1.6, size: [0.4, 0.9], proud: [0.1, 0.22] }, rubble: 2.5 },
   dblack: { every: 3.2, min: 0.8,  max: 1.8, top: 0.8,  embed: { every: 2.2, size: [0.4, 0.9], proud: [0.08, 0.18] }, rubble: 2.5 },
 };
-// wide crawls (src/maps/widecrawl.js): filler boulders in the open corridor (never on a line) and
-// rocks along its edges, by difficulty
-const WIDE = {
-  green:  { fill: { every: 8, size: [0.3, 0.7], top: 0.3 }, edge: { every: 5, size: [0.5, 1.3] } },
-  blue:   { fill: { every: 5, size: [0.5, 1.1], top: 0.5 }, edge: { every: 4, size: [0.6, 1.5] } },
-  black:  { fill: { every: 3.4, size: [0.7, 1.5], top: 0.8 }, edge: { every: 3.2, size: [0.7, 1.7] } },
-  dblack: { fill: { every: 3.4, size: [0.8, 1.6], top: 0.85 }, edge: { every: 3.2, size: [0.8, 1.8] } },
+// wide crawls (src/maps/widecrawl.js): embedded relief (low rock domes) over the corridor, by rating; never
+// over 0.22 m proud, so a dome under the belly doesn't hang the axle housings (the Cruiser's clear 0.26-0.28 m)
+const WIDE_EMBED = {
+  green:  { every: 2.4, size: [0.4, 0.9], proud: [0.07, 0.18] },
+  blue:   { every: 2.0, size: [0.45, 1.0], proud: [0.08, 0.2] },
+  black:  { every: 1.8, size: [0.5, 1.0], proud: [0.1, 0.22] },
+  dblack: { every: 1.7, size: [0.5, 1.1], proud: [0.1, 0.22] },
 };
 function crawlRocks(rocks, R) {
   const kit = rockKit(R, heightAt), { shape, put, reach, ledge } = kit;
@@ -792,10 +743,11 @@ function crawlRocks(rocks, R) {
       const ti = TRAILS.indexOf(t), K = rockKit(rng(9250 + ti), heightAt), Ew = rockKit(rng(9270 + ti), heightAt), Rw = rng(9260 + ti);
       const onRoad = (x, z) => { const ix = clamp(Math.round((x + S2) / CELL), 0, RES), iz = clamp(Math.round((z + S2) / CELL), 0, RES), id = GRID.path[ix * N1 + iz]; return id >= 0 && id < ROADS.length; };
       if (t.steps) for (const st of t.steps) { let lo = 0; while (lo < t.pts.length - 1 && t.pts[lo + 1].s < st.s) lo++; wideStep(t, st, t.pts[lo].g, K, Rw, out, heightAt); }
-      wideRocks(t, K, Rw, { stepCap, grade, heightAt, skip: onRoad, spec: WIDE[t.diff] });
+      const nearRoad = (x, z, m) => { for (let dx = -m; dx <= m; dx += CELL) for (let dz = -m; dz <= m; dz += CELL) if (dx * dx + dz * dz <= m * m && onRoad(x + dx, z + dz)) return true; return false; };
+      wideRocks(t, K, Rw, { stepCap, grade, heightAt, skip: onRoad, nearRoad });
       const ledges = [...out, ...K.rocks].filter((r) => r.ledge);
       const atStep = (s) => t.steps && t.steps.some((st) => s > st.s - 3 && s < st.s + st.depth + 1.5);
-      wideRelief(t, Ew, Rw, sp.embed, { skip: (x, z, s) => onRoad(x, z) || atStep(s) || ledges.some((r) => !r.step && Math.hypot(r.x - x, r.z - z) < 4.2) });
+      wideRelief(t, Ew, Rw, WIDE_EMBED[t.diff], { skip: (x, z, s) => onRoad(x, z) || atStep(s) || ledges.some((r) => !r.step && Math.hypot(r.x - x, r.z - z) < 4.2) });
       for (let s = 6; s < t.length - 4; s += sp.rubble * (0.6 + Rw() * 0.8)) {
         const sd = Rw() < 0.5 ? -1 : 1, w = t.halfWidthAt(s), p = pathPoint(t, s), lat = sd * ((sd > 0 ? w.left : w.right) + 0.7 + Rw() * 3.2), x = p.x - p.tz * lat, z = p.z + p.tx * lat;
         if (!onAnyPath(x, z, 0.5)) Ew.embedded(x, z, 0.4 + Rw() * 0.7, 0.08 + Rw() * 0.17);

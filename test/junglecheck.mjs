@@ -110,9 +110,10 @@ const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 const surf = (x, z) => { const g = heightAt(x, z); ray.origin = { x, y: g + 6, z }; const hit = world.castRay(ray, 8, true, undefined, undefined, undefined, undefined, (c) => terrain.rockHandles.has(c.handle)); return Math.max(g, hit ? g + 6 - hit.timeOfImpact : -1e9); };
 for (const r of rocks.filter((q) => q.step)) {
   const t = TRAILS.find((q) => q.name === r.step.trail), { s, rise, grade } = r.step;
-  const hs = [-1, 0, 1].map((lat) => { const a = pathPoint(t, s - 0.7), b = pathPoint(t, s + 0.25); return surf(b.x - b.tz * lat, b.z + b.tx * lat) - surf(a.x - a.tz * lat, a.z + a.tx * lat) - grade * 0.95; });
+  // (a wide staircase's band is in pieces: each piece's own face)
+  const L0 = r.step.lat ?? 0, hs = [L0 - 0.8, L0, L0 + 0.8].map((lat) => { const a = pathPoint(t, s - 0.7), b = pathPoint(t, s + 0.25); return surf(b.x - b.tz * lat, b.z + b.tx * lat) - surf(a.x - a.tz * lat, a.z + a.tx * lat) - grade * 0.95; });
   const cap = stepCap(grade);
-  console.log(`  ${t.name} step @${s.toFixed(1)} rise ${rise.toFixed(2)}: lip ${hs.map((h) => h.toFixed(2)).join('/')} on ${(grade * 100).toFixed(0)}% (cap ${cap.toFixed(2)})`);
+  console.log(`  ${t.name} step @${s.toFixed(1)} lat ${L0.toFixed(1)} rise ${rise.toFixed(2)}: lip ${hs.map((h) => h.toFixed(2)).join('/')} on ${(grade * 100).toFixed(0)}% (cap ${cap.toFixed(2)})`);
   if (Math.min(...hs) > cap) bad(`${t.name} step at s=${s.toFixed(1)}: ${Math.min(...hs).toFixed(2)} m over cap ${cap.toFixed(2)}`);
 }
 // ---- bridges, driven: the surface under each wheel line (ground or deck, whichever is higher) has
