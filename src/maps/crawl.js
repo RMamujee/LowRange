@@ -13,6 +13,9 @@
 // between two steps.
 import { MAT, MUD_SINK, fbm, ridged, clamp, smooth, lerp, rng, catmull, arcLength, pathPoint, makeGrid, rockKit, lumps, potholes } from './common.js';
 import { buildCourses, sculptCourses, courseRocks, nearCourses } from './crawl_courses.js'; // the side courses
+import { STAGE_PIECES, gauntletGround, gauntletRocks } from './gauntlet_pieces.js'; // stages 2-11: set pieces
+import { groundSet, rockStats } from './setpieces.js';
+import { scoutRepair, rockFootprint } from './scout.js';
 
 export const ID = 'crawl';
 export const NAME = 'The Gauntlet';
@@ -58,70 +61,34 @@ export const STAGE_DEFS = [
   { name: 'Warm-up', diff: 'green', blurb: 'A rocky two-track: crawl rocks in the wheel tracks, dips to drop a wheel into.',
     path: [['s', 22], ['a', -11, 50], ['a', 11, 50], ['s', 16.8]], width: 6, grade: 0, rough: 0.08, mat: 'dirt',
     dips: { every: 11, depth: 0.3, len: 6 }, stones: { every: 2.6, size: [0.4, 0.7], top: 0.24 } },
-  { name: 'Articulation', diff: 'blue', blurb: 'Cross-axle humps and frame twisters on every line: they lift a wheel whichever way you go.',
-    path: [['s', 66]], widths: [[0, 7], [8, 7], [14, 16], [57, 16], [63, 7]], grade: 0.03, rough: 0.04, mat: 'dirt',
-    lanes: [['left', -5], ['mid', 0], ['right', 5]],
-    moguls: { from: 14, to: 38, every: 3.0, r: 1.35, lat: 0.85, h: { left: [0.28, 0.42], mid: [0.32, 0.46], right: [0.36, 0.5] } },
-    twisters: { from: 42, to: 56, every: 6.5, w: 1.5, angle: 40, depth: { left: [0.3, 0.4], mid: [0.34, 0.44], right: [0.38, 0.48] } } },
-  { name: 'Ledges I', diff: 'blue', blurb: 'Three staircases side by side, the same climb, each with its own steps.',
-    path: [['s', 62]], widths: [[0, 7], [6, 7], [11, 15], [55, 15], [60, 7]], grade: 0.03, rough: 0.04, mat: 'rock',
-    lanes: [['left', -4.6], ['mid', 0], ['right', 4.6]],
-    steps: { depth: 3.4, lanes: {
-      left: { at: [11, 20, 29, 38, 47], rise: [0.28, 0.3, 0.32, 0.33, 0.34] },
-      mid: { at: [11, 21, 33, 39, 49], rise: [0.3, 0.33, 0.3, 0.33, 0.31] },
-      right: { at: [13, 24, 35, 46], rise: [0.38, 0.4, 0.4, 0.39] } } } },
-  { name: 'Side-slope', diff: 'blue', blurb: 'A long off-camber traverse that keeps tilting, kickers under the high wheels on every line.',
-    path: [['s', 36], ['a', 90, 25]], widths: [[0, 7], [6, 7], [12, 15], [62, 15], [70, 8]], grade: 0.02, rough: 0.05, mat: 'rock',
-    lanes: [['left', -4.5], ['mid', 0], ['right', 4.5]], laneZone: [10, 66],
-    // per lane: tilt from deg[0] to deg[1] (left side up); kickers under the uphill wheels
-    camber: { from: 7, full: 50, to: 66, deg: { left: [10, 18], mid: [12, 20], right: [14, 22] }, bumps: { left: 0.16, mid: 0.18, right: 0.22 } } },
-  { name: 'Boulder Garden I', diff: 'blue', blurb: 'Boulders across the whole width, three ways through, a gatekeeper ledge across every one.',
-    path: [['s', 22], ['a', 90, 25], ['s', 8]], widths: [[0, 7], [6, 7], [11, 15], [62, 15], [67, 7]], grade: 0.05, rough: 0.12, mat: 'rock',
-    lanes: [['left', -4.8], ['mid', 0], ['right', 4.8]],
-    garden: {
-      left: { every: 2.8, size: [0.6, 1.2], top: 0.65, clear: 1.5, crawl: 0.6, crawlTop: 0.32 },
-      mid: { every: 2.6, size: [0.6, 1.25], top: 0.65, clear: 1.45, crawl: 0.65, crawlTop: 0.36, notch: 0.12, notchTop: 0.42 },
-      right: { every: 1.8, overs: [0.38, 0.46], size: [0.9, 1.2] } },
-    gatekeepers: { at: [13, 45], top: { left: 0.4, mid: 0.42, right: 0.45 }, depth: 3.4 } }, // full-width rock ledges
-  { name: 'The Climb', diff: 'black', blurb: 'Slab at 20, 28 then 35 degrees, then loose gravel: rock ribs across every line, to hang the axles on.',
+  // Stages 2-11 are set pieces (src/maps/gauntlet_pieces.js STAGE_PIECES: their ground and rock, no lanes):
+  // here only the course (path, widths, grades, surface) and, on stage 8, the bog and the ford. The old
+  // staircases' rise is now in the stages' grades.
+  { name: 'Twister Flats', diff: 'blue', blurb: 'Humps and holes thrown all over the flat, diagonal ditches between them: every line lifts a wheel.',
+    path: [['s', 66]], widths: [[0, 7], [8, 7], [14, 16], [57, 16], [63, 7]], grade: 0.03, rough: 0.04, mat: 'dirt', piece: true },
+  { name: 'Crooked Stairs', diff: 'blue', blurb: 'Four tiers of broken slab up a gentle climb, every tread its own height, tilt and angle.',
+    path: [['s', 62]], widths: [[0, 7], [6, 7], [11, 15], [55, 15], [60, 7]], grades: [[0, 0.03], [10, 0.067], [52, 0.03]], rough: 0.04, mat: 'rock', piece: true },
+  { name: 'Leaning Sheets', diff: 'blue', blurb: 'Round the bend across sheets of rock that lean downhill, gaps and rubble between them.',
+    path: [['s', 36], ['a', 90, 25]], widths: [[0, 7], [6, 7], [12, 15], [62, 15], [70, 8]], grade: 0.02, rough: 0.05, mat: 'rock', piece: true },
+  { name: 'Talus Run', diff: 'blue', blurb: 'A slope of broken, angular blocks of every size, tipped every which way.',
+    path: [['s', 22], ['a', 90, 25], ['s', 8]], widths: [[0, 7], [6, 7], [11, 15], [62, 15], [67, 7]], grade: 0.05, rough: 0.12, mat: 'rock', piece: true },
+  { name: 'Dome Climb', diff: 'black', blurb: 'Up the steep slab past bedrock domes and cracks, zig-zagging between them, then loose gravel.',
     path: [['s', 82]], widths: [[0, 7], [6, 7], [10, 14], [74, 14], [79, 7]], rough: 0.025, mat: 'rock',
     grades: [[0, 0.03], [8, Math.tan(20 / 57.2958)], [17, Math.tan(28 / 57.2958)], [26, Math.tan(35 / 57.2958)], [34, 0.3], [38, 0.2], [50, 0.04]],
-    gravel: [37, 52], lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]],
-    ribs: { lanes: ['left', 'mid', 'right'], from: 8, to: 38, every: 1.3, proud: 0.16 } }, // rows of rock across each line: they hang the axles up (no ledges on a 35 degree slab: nothing climbs them)
-  { name: 'Ledges II', diff: 'black', blurb: 'Tall ledges, first on the flat, then on a climb: 0.44 m steps on two lines, 0.55 m on the third.',
+    gravel: [37, 52], piece: true },
+  { name: 'The Spine', diff: 'black', blurb: 'A long spine of rock up the middle with wedges either side: straddle it, ride it or tip off it.',
     path: [['s', 70]], widths: [[0, 7], [6, 7], [11, 15], [63, 15], [68, 7]], rough: 0.04, mat: 'rock',
-    grades: [[0, 0.04], [44, 0.12], [64, 0.04]], lanes: [['left', -4.6], ['mid', 0], ['right', 4.6]],
-    steps: { depth: 3.6, lanes: {
-      left: { at: [10, 20, 30, 40, 50], rise: [0.42, 0.44, 0.45, 0.44, 0.45] },
-      mid: { at: [10, 16, 30, 36, 52], rise: [0.44, 0.44, 0.45, 0.44, 0.43] },
-      right: { at: [12, 25, 38, 51], rise: [0.55, 0.56, 0.55, 0.54] } } } },
-  { name: 'Bog & Ford', diff: 'blue', blurb: 'Soft bog, then a ford: deep all the way across. Keep your momentum.',
+    grades: [[0, 0.04], [10, 0.09], [44, 0.17], [54, 0.12], [64, 0.04]], piece: true },
+  { name: 'Bog & Rock Creek', diff: 'blue', blurb: 'Soft bog, then a creek full of river boulders, deep all the way across. Keep your momentum.',
     path: [['s', 62]], widths: [[0, 7], [5, 9], [9, 17], [57, 17], [61, 8]], grade: 0, rough: 0.05, mat: 'dirt',
-    lanes: [['left', -5.5], ['mid', 0], ['right', 5.5]], laneZone: [8, 57],
-    bog: { from: 8, to: 34, sink: 0.42, lanes: { left: 1.0, mid: 1.15, right: 1.3 } }, ford: { from: 40, to: 57, depth: 0.78, lanes: { left: 0.74, mid: 0.8, right: 0.9 }, water: 0.5 } },
-  { name: 'Notches & Squeezes', diff: 'black', blurb: 'Ride the rock faces through V-notches on every line; then the squeezes, every gap a tight one.',
-    path: [['a', -90, 25], ['s', 25], ['a', -90, 25]], widths: [[0, 7], [6, 8], [37, 8], [42, 14], [62, 14], [67, 8], [103, 7]], grade: 0.05, rough: 0.14, mat: 'rock',
-    lanes: [['left', -4.8], ['mid', 0], ['right', 4.8]], laneZone: [43, 61],
-    notches: { every: 5.5, top: [0.5, 0.58], size: [1.1, 1.4], lanes: ['left', 'mid', 'right'] }, squeezes: { at: [46, 52, 58], gap: { left: 2.4, mid: 2.3, right: 2.25 } },
-    garden: {
-      all: { every: 3.0, size: [0.75, 1.45], top: 0.75, clear: 1.3, crawl: 0.5, crawlTop: 0.42 },
-      left: { every: 3.0, size: [0.75, 1.45], top: 0.75, clear: 1.3, crawl: 0.5, crawlTop: 0.42 },
-      mid: { every: 3.0, size: [0.75, 1.45], top: 0.75, clear: 1.25, crawl: 0.5, crawlTop: 0.44 },
-      right: { every: 2.8, size: [0.8, 1.5], top: 0.75, clear: 1.2, crawl: 0.5, crawlTop: 0.46 } } },
-  { name: 'Boulder Garden II', diff: 'dblack', blurb: 'Big boulders, tight ways, tall crawl-overs in the wheel tracks wherever you go.',
-    path: [['s', 57]], widths: [[0, 7], [6, 7], [11, 16], [51, 16], [55, 7]], grade: 0.06, rough: 0.2, mat: 'rock',
-    lanes: [['left', -5], ['mid', 0], ['right', 5]],
-    garden: {
-      left: { every: 2.4, size: [0.85, 1.8], top: 0.8, clear: 1.3, crawl: 0.75, crawlTop: 0.48, notch: 0.15, notchTop: 0.55 },
-      mid: { every: 2.3, size: [0.9, 1.9], top: 0.8, clear: 1.25, crawl: 0.8, crawlTop: 0.5, notch: 0.2, notchTop: 0.58 },
-      right: { every: 1.6, overs: [0.52, 0.6], size: [1.0, 1.4] } } },
-  { name: 'The Waterfall', diff: 'dblack', blurb: 'Stacked big ledges on a steep pitch, the hardest thing out here: half-metre steps on every line, some of them doubled up.',
-    path: [['s', 48]], widths: [[0, 7], [5, 7], [8, 14], [41, 14], [46, 7]], rough: 0.03, mat: 'rock',
-    grades: [[0, 0.04], [7, 0.28], [38, 0.04]], lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]], laneZone: [8, 42],
-    steps: { depth: 2.9, tilt: 0.035, lanes: {
-      left: { at: [9, 13.8, 18.6, 23.4, 28.2, 33], rise: [0.48, 0.5, 0.5, 0.51, 0.5, 0.49] },
-      mid: { at: [9, 12.4, 18.6, 22, 28.2, 31.6], rise: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5] },   // in pairs: a double step, then a breather
-      right: { at: [9.5, 15.5, 19.2, 25, 28.7, 33.2], rise: [0.52, 0.48, 0.52, 0.48, 0.52, 0.48] } } } },
+    bog: { from: 8, to: 34, sink: 0.42 }, ford: { from: 40, to: 57, depth: 0.8, water: 0.5 }, piece: true },
+  { name: 'The Slot', diff: 'black', blurb: 'Three squeezes between giant boulders: a chockstone, a leaning wall, an undercut. Rubble on the hairpins.',
+    path: [['a', -90, 25], ['s', 25], ['a', -90, 25]], widths: [[0, 7], [6, 8], [37, 8], [42, 14], [62, 14], [67, 8], [103, 7]], grade: 0.05, rough: 0.14, mat: 'rock', piece: true },
+  { name: 'Pothole Pan', diff: 'dblack', blurb: 'Water-worn bedrock full of deep potholes and rims, boulders lodged in some of them.',
+    path: [['s', 57]], widths: [[0, 7], [6, 7], [11, 16], [51, 16], [55, 7]], grade: 0.06, rough: 0.1, mat: 'rock', piece: true },
+  { name: 'Chockstone Chimney', diff: 'dblack', blurb: 'The steep gully to the summit, walls either side, big chockstones wedged across it: the hardest thing out here.',
+    path: [['s', 48]], widths: [[0, 7], [5, 7], [8, 12], [41, 12], [46, 7]], rough: 0.03, mat: 'rock',
+    grades: [[0, 0.04], [7, 0.3], [38, 0.04]], piece: true },
   { name: 'Summit', diff: 'green', blurb: 'You made it. Enjoy the view.',
     path: [['s', 30]], width: 8, grade: 0, rough: 0.02, mat: 'gravel', summit: true },
 ];
@@ -274,6 +241,11 @@ export const SUMMIT = { x: SUMMIT_PT.x, z: SUMMIT_PT.z, r: 14, h: pts.at(-1).h }
 STAGES.forEach((st) => { const p = pathPoint(TRAIL, st.gateS); st.gate = { x: p.x, z: p.z, h: p.h, tx: p.tx, tz: p.tz, w: widthOf(st, 3) }; });
 // trail width at arc length s
 const hwAt = (s) => { const i = clamp(Math.round(s / DS), 0, pts.length - 1); return pts[i].w / 2; };
+// the set pieces' sculpted ground (src/maps/gauntlet_pieces.js), in The Gauntlet's s; and the pieces as a
+// list (stage name and the stretch between its gate apron and the next gate) for tools and tests
+const GG = groundSet();
+gauntletGround(GG, STAGES, hwAt);
+TRAIL.pieceList = STAGES.filter((st) => STAGE_PIECES[st.n]).map((st) => ({ id: STAGE_PIECES[st.n].id, name: st.name, s0: st.s0 + 7, s1: st.s1 - 3, stage: st.n }));
 
 // ---------------------------------------------------------------- bypass track + spurs
 // The track runs ROAD_OFFSET m to the right of the trail (the outside of the first hairpin,
@@ -448,6 +420,7 @@ function tread(st, u, lat, hw, x, z) {
   // each lane's own staircase (the boulders dividing the lanes stand over the seams)
   if (st.steps && st.bands.length) dh += laneMix(st, u, lat, (b) => stairOffset(st, b.name, u), 0.5);
   dh += relief(st, u, lat, hw, x, z) * ends;
+  if (st.piece) dh += GG.at(st.s0 + u, lat, x, z);
   if (st.ford) {
     // the ford's bowl: deeper or shallower by lane
     const f = st.ford, mid = (f.from + f.to) / 2, half = (f.to - f.from) / 2;
@@ -810,6 +783,9 @@ export function generateRocks() {
     }
   }
 
+  // the set-piece stages' rock (own random streams), off the spurs
+  for (const r of gauntletRocks(TRAIL, STAGES, G0.heightAt, hwAt)) if (!onRoad(r.x, r.z, 0.8)) rocks.push(r);
+
   // scattered boulders off the paths (then dropped where the side courses and their tracks run:
   // filtered afterwards, so the random stream and every other boulder stay as they were)
   const n0 = rocks.length;
@@ -833,7 +809,7 @@ export function generateRocks() {
       || (st.bog && u > st.bog.from - 1 && u < st.bog.to + 1) || (st.ford && u > st.ford.from - 1 && u < st.ford.to + 1)
       || (st.squeezes && st.squeezes.at.some((a) => Math.abs(u - a) < 1.5));
     const e = rl.embed;
-    if (e) {
+    if (e && !st.piece) { // (a set-piece stage's tread rock is its own)
       // (denser where the stage is wider, not one per metre of width)
       // (the last 8 m before the next gate stay clear: the next stage's spawn point waits there)
       for (let u = APRON; u < st.len - 8; u += e.every * (0.6 + R2() * 0.8) * Math.sqrt(5.6 / Math.max(5.6, hwAt(st.s0 + u) * 2))) {
@@ -878,6 +854,17 @@ export function generateRocks() {
   for (const r of E.rocks) rocks.push(r);
   // the side courses' rocks: ledges, cobbles, kickers, ribs, banks (own random streams)
   for (const r of courseRocks(COURSES, heightAt)) rocks.push(r);
+  // the scout's line through the finished rock (src/maps/scout.js): The Gauntlet's one way, and each
+  // set-piece side course's (Cobble Gully), for the autopilots, the tests and the recovery-point scan
+  // (no lanes: every lane name reads it)
+  const near = rocks.map((r) => { const st = rockStats(r, heightAt); return { ref: r, x: r.x, z: r.z, fp: rockFootprint(r, heightAt), climb: r.climb ?? (r.embed ? st.topH * 0.7 : st.topH * 0.85), block: r.block ?? (!r.embed && st.topH > 0.75) }; });
+  for (const [P, hw] of [[TRAIL, hwAt], ...COURSES.filter((C) => C.pieceList).map((C) => [C, (q) => C.pts[clamp(Math.round(q / DS), 0, C.pts.length - 1)].w / 2])]) {
+    const arr = scoutRepair(P, near, { halfWidth: hw, heightAt, s0: 2, s1: P.length - 2 });
+    P.ways = [arr];
+    P.wayAt = (k, q) => { const f = clamp(q, 0, arr.length - 1), i = Math.min(arr.length - 2, Math.floor(f)); return lerp(arr[i], arr[i + 1], f - i); };
+    P.lines = { mid: Array.from(arr, (v, q) => [q, v]) };
+    P.lineAt = (name, q) => P.wayAt(0, q);
+  }
   return rocks;
 }
 // near the bypass track or a spur?

@@ -74,7 +74,7 @@ function drive(C, id) {
       if (best >= finishS) break;
       if (el - lastGain > stuckSecs) break;
       if (i % 100 === 0) car._line = pickLine(s + 2);
-      const lk = pathPoint(C, Math.min(C.length, Math.max(s, 0) + 3 + spec.wheelbase)), o = car._line || 0;
+      const lk = pathPoint(C, Math.min(C.length, Math.max(s, 0) + 3 + spec.wheelbase)), o = C.scout ? C.wayAt(0, Math.min(C.length, Math.max(s, 0) + 3 + spec.wheelbase)) : car._line || 0; // (a set-piece course: on the scout's line, src/maps/scout.js)
       const look = { x: lk.x - lk.tz * o, z: lk.z + lk.tx * o };
       const att = car.attitude(), want = Math.atan2(-(look.x - p.x), -(look.z - p.z));
       maxRoll = Math.max(maxRoll, Math.abs(att.roll));

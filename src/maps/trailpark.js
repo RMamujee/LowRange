@@ -11,6 +11,9 @@
 // and a double black is harder than anything the park had. The Rally Sedan is not expected to finish.
 import { MAT, fbm, ridged, clamp, smooth, lerp, rng, catmull, pathPoint, makeGrid, rockKit, lumps, potholes } from './common.js';
 import { markerSpots, treadIndex } from '../trail_marks.js';
+import { PIECES as WM_PIECES, widowmakerGround, widowmakerRocks } from './widowmaker.js';
+import { rockStats } from './setpieces.js';
+import { scoutRepair, rockFootprint } from './scout.js';
 
 export const ID = 'park';
 export const NAME = 'Trail Park';
@@ -90,7 +93,8 @@ const bump = (d, r) => (d >= r ? 0 : (1 - (d / r) ** 2) ** 2);
 //   ['slab', len]        bare rock with ribs of embedded rock across it
 //   ['garden', len]      the boulder field alone, denser
 //   ['bog', len]         (Bog Run) a mud bog across the whole width
-const SECTOR_LEGS = (k, legs, endDeg) => {
+// wiggle (m): the arcs' inner points swing alternately in and out by this much (S-bends along a leg)
+const SECTOR_LEGS = (k, legs, endDeg, wiggle = 0) => {
   const a0 = SPOKE_DEG[k], a1 = a0 + 72, pts = [];
   const D = 20; // m from a spoke's centre to a U-turn's apex
   let dir = 1, ang = a0;
@@ -100,7 +104,7 @@ const SECTOR_LEGS = (k, legs, endDeg) => {
     const half = (legs[1] - legs[0]) / 2, m = last ? endDeg : ((D + half) / r) * (180 / Math.PI), far = dir > 0 ? a1 - m : a0 + m;
     // arc points every ~12 degrees from where the leg starts to its far end
     const n = Math.max(1, Math.round(Math.abs(far - ang) / 12));
-    for (let j = 1; j <= n; j++) pts.push(pol(ang + ((far - ang) * j) / n, r));
+    for (let j = 1; j <= n; j++) pts.push(pol(ang + ((far - ang) * j) / n, r + (j < n ? wiggle * (((j + i) % 2) * 2 - 1) : 0)));
     ang = far;
     if (last) break;
     // U-turn: out to the next radius round an apex beyond the leg's end
@@ -124,10 +128,11 @@ const TRAIL_DEFS = [
     sections: [['garden', 44], ['ledges', 26, 3], ['holes', 30], ['bog', 150], ['garden', 40], ['ledges', 30, 3], ['camber', 36], ['garden', 40]] },
   { name: 'Boulder Alley', diff: 'black', sector: 1, legs: [70, 112, 154, 196], endDeg: 24,
     sections: [['garden', 50], ['ledges', 30, 3], ['notches', 30], ['garden', 46], ['camber', 36], ['holes', 30], ['ledges', 32, 3], ['garden', 50], ['notches', 26], ['ledges', 28, 3], ['garden', 40]] },
-  { name: 'Widowmaker Falls', diff: 'dblack', sector: 2, legs: [70, 112, 154, 196], endDeg: 34,
-    sections: [['ledges', 34, 4], ['garden', 40], ['notches', 26], ['ledges', 30, 3], ['camber', 32], ['garden', 40], ['ledges', 34, 4], ['holes', 28], ['garden', 34]] },
+  // (a set-piece trail: src/maps/widowmaker.js lays out its obstacles, ground and rock; no sections)
+  { name: 'Widowmaker Falls', diff: 'dblack', sector: 2, legs: [70, 112, 154, 196], endDeg: 34, wiggle: 4, pieces: 'widowmaker',
+    sections: [] },
 ];
-TRAIL_DEFS.forEach((d) => { d.pts = SECTOR_LEGS(d.sector, d.legs, d.endDeg); });
+TRAIL_DEFS.forEach((d) => { d.pts = SECTOR_LEGS(d.sector, d.legs, d.endDeg, d.wiggle); });
 
 function nearestRoadHeight(x, z) {
   let best = Infinity, h = 1;
@@ -257,6 +262,15 @@ function corridor(t) {
   }
   const p0 = pathPoint(t, 1.5);
   t.start = { s: 1.5, x: p0.x, z: p0.z, yaw: Math.atan2(-p0.tx, -p0.tz) };
+  // a set-piece trail (Widowmaker Falls): its own sculpted ground (baked below) and named obstacles;
+  // no ways are laid out: t.ways is replaced by the scout's line through the finished rock
+  // (generateRocks), one way, for the autopilot, the tests and the recovery-point scan
+  if (t.pieces === 'widowmaker') {
+    t.pieceList = WM_PIECES;
+    t.ground = widowmakerGround(t, (q) => widthAt(t, q) / 2);
+    t.ways = [new Float32Array(N)];
+    t.holes = [];
+  }
 }
 // the corridor's cross slope at arc length s
 const xsAt = (t, s) => { const P = t.pts; let i = 1; while (i < P.length - 1 && P[i].s < s) i++; return lerp(P[i - 1].xs, P[i].xs, clamp((s - P[i - 1].s) / Math.max(1e-6, P[i].s - P[i - 1].s), 0, 1)); };
@@ -386,14 +400,16 @@ function bake() {
             const ends = smooth(0, 12, Math.min(c.s, q.length - c.s)) * ledgeFade(q, c.s);
             const rough = { green: 0.24, blue: 0.28, black: 0.3, dblack: 0.34 }[q.diff];
             // steep pitches get smoother rock: small steps on a 35% grade act like ledges
-            const steep = 1 - 0.55 * smooth(0.15, 0.35, Math.abs(c.g));
-            surf += fbm(x * 0.45, z * 0.45, 2) * rough * steep * ends;
+            // (a set-piece trail sculpts its own ground: the generic relief stays as a lighter texture)
+            const steep = 1 - 0.55 * smooth(0.15, 0.35, Math.abs(c.g)), pk = q.ground ? 0.45 : 1;
+            surf += fbm(x * 0.45, z * 0.45, 2) * rough * steep * ends * pk;
             const rl = RELIEF[q.diff], inMud = q.mud && c.s / q.length > q.mud[0] - 0.02 && c.s / q.length < q.mud[1] + 0.02;
-            surf += lumps(x, z, rl.lumps) * steep * ends;
+            surf += lumps(x, z, rl.lumps) * steep * ends * pk;
             if (rl.ruts && !inMud) surf -= rl.ruts * (0.65 + 0.7 * fbm(x * 0.11 - 4, z * 0.11 + 8, 2)) * (bump(Math.abs(c.lat - 0.82), 0.62) + bump(Math.abs(c.lat + 0.82), 0.62)) * ends * (1 - smooth(q.width / 2, q.width / 2 + 2, qhw));
-            surf += potholes(x, z, rl.holes[0], rl.holes[1], rl.holes[2], rl.holes[3], c.pi * 17) * ends;
+            surf += potholes(x, z, rl.holes[0], rl.holes[1], rl.holes[2], rl.holes[3], c.pi * 17) * ends * pk;
             surf += clamp(c.lat, -qhw - c.sh, qhw + c.sh) * c.xs;
             surf += sectionGround(q, c.s, c.lat, x, z);
+            if (q.ground) surf += q.ground.at(c.s, c.lat, x, z) * smooth(0, 10, Math.min(c.s, q.length - c.s));
           }
           const ww = w * w * (q.kind === 'road' ? 2 : 1);
           num += surf * ww; den += ww; W = Math.max(W, w);
@@ -470,6 +486,8 @@ export function generateRocks() {
 
   for (const t of TRAILS) {
     const RT = t.rating, hwAt = (s) => widthAt(t, s) / 2;
+    // a set-piece trail lays its own rock (src/maps/widowmaker.js), from its own random stream
+    if (t.pieces === 'widowmaker') { for (const r of widowmakerRocks(t, heightAt, hwAt)) rocks.push(r); continue; }
     const ctag = (o) => tag({ crux: { trail: t.name, ...o } });
     const secAt = (s) => t.sectionAt(s);
     const bands = t.sections.flatMap(bandsOf);
@@ -589,7 +607,9 @@ export function generateRocks() {
     let rr = 0; for (let j = 0; j < r.pts.length; j += 3) rr = Math.max(rr, Math.hypot(r.pts[j], r.pts[j + 2]));
     if (TRAILS.some((t) => t.pts.some((p) => (t !== t0 || Math.abs(p.s - s0) > 25) && Math.hypot(p.x - r.x, p.z - r.z) < p.w / 2 + rad))
       || onRoad(r.x, r.z, r.ledge ? 0.2 : rr * 0.8 + 0.6)
-      || spots.some((sp) => Math.abs(sp.x - r.x) < rr + 0.6 && Math.abs(sp.z - r.z) < rr + 0.6 && Math.hypot(sp.x - r.x, sp.z - r.z) < rr * 0.85 + 0.5)) rocks.splice(i, 1);
+      // (a set piece's rock only where it would bury the post itself: its edge rock stays, so the
+      // corridor's edges are no cleaner than its middle)
+      || spots.some((sp) => Math.abs(sp.x - r.x) < rr + 0.6 && Math.abs(sp.z - r.z) < rr + 0.6 && Math.hypot(sp.x - r.x, sp.z - r.z) < (r.crux?.piece ? rr * 0.6 + 0.25 : rr * 0.85 + 0.5))) rocks.splice(i, 1);
   }
   // scattered boulders off the paths
   for (let i = 0; i < 520; i++) {
@@ -611,7 +631,8 @@ export function generateRocks() {
   for (const t of TRAILS) {
     const rl = RELIEF[t.diff], e = rl.embed;
     const mud = (s) => t.mud && s / t.length > t.mud[0] - 0.03 && s / t.length < t.mud[1] + 0.03;
-    for (let s = 8; s < t.length - 6; s += e.every * (0.6 + R2() * 0.8) * Math.sqrt(t.width / widthAt(t, s))) {
+    // (a set-piece trail's tread rock is its own: only the rubble beside it comes from here)
+    if (!t.pieces) for (let s = 8; s < t.length - 6; s += e.every * (0.6 + R2() * 0.8) * Math.sqrt(t.width / widthAt(t, s))) {
       if (mud(s)) continue;
       const p = pathPoint(t, s), hw = widthAt(t, s) / 2, way = t.wayAt(Math.floor(R2() * 3), s);
       const lat = R2() < 0.5 ? way + (R2() < 0.5 ? -1 : 1) * (0.8 + (R2() - 0.5) * 0.6) : (R2() * 2 - 1) * (hw - 0.4);
@@ -637,7 +658,22 @@ export function generateRocks() {
     }
   }
   for (const r of E.rocks) rocks.push(r);
+  // set-piece trails: the scout's line through the finished rock becomes the trail's one way
+  for (const t of TRAILS) if (t.pieces) scoutWay(t, rocks);
   return rocks;
+}
+// (rocks inside the corridor: their reach, crown and climb; a rock without a builder's `climb` is
+// rated by its crown, rounded relief eased)
+function scoutWay(t, rocks) {
+  const hw = (s) => widthAt(t, s) / 2, box = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of t.pts) { box[0] = Math.min(box[0], p.x); box[1] = Math.max(box[1], p.x); box[2] = Math.min(box[2], p.z); box[3] = Math.max(box[3], p.z); }
+  const near = [];
+  for (const r of rocks) {
+    if (r.x < box[0] - 12 || r.x > box[1] + 12 || r.z < box[2] - 12 || r.z > box[3] + 12) continue;
+    const st = rockStats(r, heightAt);
+    near.push({ ref: r, x: r.x, z: r.z, fp: rockFootprint(r, heightAt), climb: r.climb ?? (r.embed ? st.topH * 0.7 : st.topH * 0.85), block: r.block ?? (!r.embed && st.topH > 0.75) });
+  }
+  t.ways = [scoutRepair(t, near, { halfWidth: hw, heightAt, s0: 6, s1: t.length - 6 })];
 }
 
 export function generateTrees() {

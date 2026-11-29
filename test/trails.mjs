@@ -24,7 +24,7 @@ const avoid=rocks.filter(r=>r.crux?.kind==='block'||r.crux?.kind==='edge'||(!r.c
 const lineOf=(t,s)=>t.wayAt?t.wayAt(WAY,s):t.lineAt?t.lineAt(LINE,s):0;
 globalThis.lineOf0=lineOf;
 function pickLine(t,s,spec,lineOf=globalThis.lineOf0){ // lateral offset with most clearance from boulders over the next 8 m, near the marked line
-  const L=lineOf(t,s), hw=(t.corridor?Math.min(...[0,4,8].map(q=>widthOf(t,s+q))):t.width)/2, span=t.wayAt?1.0:t.corridor?1.6:hw;
+  const L=lineOf(t,s), hw=(t.corridor?Math.min(...[0,4,8].map(q=>widthOf(t,s+q))):t.width)/2, span=t.scout?0.4:t.wayAt?1.0:t.corridor?1.6:hw;
   let bestO=L,bestC=-1e9;
   for(let o=Math.max(-hw+0.6,L-span);o<=Math.min(hw-0.6,L+span)+1e-6;o+=0.25){ let c=1e9;
     for(let q=s;q<s+8;q+=1){ const p=pathPoint(t,q); const lq=lineOf(t,q)-L; const x=p.x-p.tz*(o+lq), z=p.z+p.tx*(o+lq);
@@ -60,11 +60,11 @@ for (const id of ids) {
           rec-=20*H;
           if (rec>2.6) { inp.throttle=0; inp.brake=1; inp.steer=0; }
           else { if (d.gear!==-1) d.gear=-1; inp.brake=0; inp.throttle=0.55; inp.steer=0; }
-          if (rec<=0) { inp.throttle=0; inp.brake=1; d.gear=1; car._line=t.wayAt?0:((tries%2)?0.8:-0.8); }
+          if (rec<=0) { inp.throttle=0; inp.brake=1; d.gear=1; car._line=t.scout?[0.7,-0.7,0][tries%3]:t.wayAt?0:((tries%2)?0.8:-0.8); }
           car.step(inp,H); continue;
         }
         if (RETRY>0 && el-stuckT>RETRY && el-lastRec>RETRY+4 && tries<20) { tries++; lastRec=el; rec=3.4; if (t.wayAt) way=(way+1)%t.ways.length; car.step(inp,H); continue; }
-        if (i%100===0 && !(lastRec>0 && el-lastRec<8)) car._line=pickLine(t,s+2,spec,lineNow);
+        if (i%100===0 && !(lastRec>0 && el-lastRec<(t.scout?14:8))) car._line=pickLine(t,s+2,spec,lineNow);
         const sl=Math.min(t.length,s+4+spec.wheelbase), lk=pathPoint(t,sl); const o=(car._line||0)+lineNow(t,sl); const look={x:lk.x-lk.tz*o,z:lk.z+lk.tx*o};
         const {heading}=car.attitude(); const want=Math.atan2(-(look.x-p.x),-(look.z-p.z));
         let err=want-heading; err=Math.atan2(Math.sin(err),Math.cos(err));

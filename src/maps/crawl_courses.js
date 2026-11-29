@@ -32,6 +32,8 @@
 //   narrow rock spine along the centre to straddle), embed (low embedded rocks), walls (big
 //   boulders lining the banks).
 import { MAT, fbm, clamp, smooth, lerp, rng, pathPoint, rockKit, lumps, potholes } from './common.js';
+import { groundSet } from './setpieces.js';
+import { gullyGround, gullyRocks } from './cobble_gully.js';
 
 const DS = 0.5;
 export const BENCH_IN = 6, BENCH_OUT = 6.5;  // rock-free, level metres after / before each gate
@@ -120,42 +122,35 @@ export const COURSE_DEFS = [
     ],
   },
   {
+    // (a set-piece course: src/maps/cobble_gully.js builds each section's ground and rock: its piece)
     id: 'gully', name: 'Cobble Gully', diff: 'dblack', unit: 'Section',
-    blurb: 'Down a gully full of boulders on engine braking, across a creek bed of cobbles, and out again. Big, tightly packed cobbles all the way across.',
-    start: { x: 28, z: -54, deg: -22 }, h0: 54,
-    // lanes: per lane cobble size and how tightly they pack (cobbles { lanes: { lane: { top, size, fill } } })
+    blurb: 'A creek gully that zig-zags down the hillside and climbs out again: river cobble, logs, a chute, an undercut bank, braided channels. Every section its own problem.',
+    start: { x: 34, z: -54, deg: 0 }, h0: 54,
     sections: [
-      { name: 'Drop-in', diff: 'black', blurb: 'Over the lip and down a 35% boulder slope. First gear low range, off the brakes.',
-        path: [['s', 40]], widths: [[0, 7], [6, 7], [11, 12], [31, 12], [35, 7]], grades: [[0, 0], [8, -0.35], [27, -0.04], [29, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 1.0 }, lumps: 0.06, lanes: [['left', -3.8], ['mid', 0], ['right', 3.8]],
-        cobbles: { from: 11, to: 27, dx: 1.25, dz: 1.5, size: [0.65, 1.05], top: [0.24, 0.4], fill: 0.62,
-          lanes: { left: { top: [0.34, 0.46], size: [0.7, 1.1], fill: 0.72 }, mid: { top: [0.36, 0.5], size: [0.75, 1.15], fill: 0.75 }, right: { top: [0.4, 0.54], size: [0.8, 1.2], fill: 0.8 } } }, walls: { every: 3.2, size: [1.2, 2.0] } },
-      { name: 'Cobble Run', diff: 'black', blurb: 'A long run of rounded boulders. Put the tyres on top of them.',
-        path: [['s', 12], ['a', 60, 32]], widths: [[0, 7], [6, 7], [11, 12.5], [37, 12.5], [41, 7]], grades: [[0, 0], [7, -0.2], [35, -0.03], [37, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 1.4 }, lumps: 0.06, lanes: [['left', -4], ['mid', 0], ['right', 4]],
-        cobbles: { from: 11, to: 35, dx: 1.2, dz: 1.35, size: [0.7, 1.15], top: [0.3, 0.48], fill: 0.75,
-          lanes: { left: { top: [0.38, 0.5], size: [0.75, 1.15], fill: 0.78 }, mid: { top: [0.4, 0.52], size: [0.8, 1.2], fill: 0.8 }, right: { top: [0.44, 0.56], size: [0.85, 1.25], fill: 0.85 } } }, walls: { every: 3, size: [1.3, 2.2] } },
-      { name: 'The Chute', diff: 'dblack', blurb: 'Steep and narrow, big boulders all the way down. Creep it.',
-        path: [['s', 38]], widths: [[0, 7], [6, 7], [11, 11.5], [29, 11.5], [33, 7]], grades: [[0, 0], [8, -0.42], [27, -0.04], [29, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 2.2 }, lumps: 0.05, lanes: [['left', -3.7], ['mid', 0], ['right', 3.7]],
-        cobbles: { from: 11, to: 28, dx: 1.35, dz: 1.55, size: [0.9, 1.4], top: [0.38, 0.58], fill: 0.72,
-          lanes: { left: { top: [0.42, 0.54], size: [0.85, 1.25], fill: 0.75 }, mid: { top: [0.44, 0.56], size: [0.9, 1.3], fill: 0.76 }, right: { top: [0.48, 0.6], size: [1.0, 1.4], fill: 0.8 } } }, walls: { every: 2.6, size: [1.5, 2.4] } },
-      { name: 'Creek Bed', diff: 'black', blurb: 'A dry creek bed packed with boulders. No dirt to drive on.',
-        path: [['s', 8], ['a', 90, 26], ['s', 12]], widths: [[0, 7], [6, 7], [11, 13], [58, 13], [62, 7]], grades: [[0, 0], [7, -0.12], [56, -0.03], [58, 0]], rough: 0.04, mat: 'gravel',
-        gully: { wall: 1.6 }, lumps: 0.1, holes: [3, 0.45, 0.22, 0.9], lanes: [['left', -4.2], ['mid', 0], ['right', 4.2]],
-        cobbles: { from: 11, to: 57, dx: 1.15, dz: 1.3, size: [0.65, 1.15], top: [0.32, 0.52], fill: 0.8,
-          lanes: { left: { top: [0.38, 0.5], size: [0.7, 1.1], fill: 0.8 }, mid: { top: [0.4, 0.52], size: [0.75, 1.15], fill: 0.82 }, right: { top: [0.44, 0.58], size: [0.85, 1.25], fill: 0.86 } } }, walls: { every: 3, size: [1.2, 2.2] } },
-      { name: 'Climb-out', diff: 'black', blurb: 'Back up over boulder steps at 30%.',
-        path: [['s', 10], ['a', 20, 34], ['s', 12]], widths: [[0, 7], [6, 7], [11, 12], [30, 12], [34, 7]], grades: [[0, 0], [7, 0.3], [30, 0.03], [33, 0]], rough: 0.04, mat: 'rock',
-        gully: { wall: 1.0 }, lumps: 0.05, lanes: [['left', -3.8], ['mid', 0], ['right', 3.8]],
-        cobbles: { from: 11, to: 30, dx: 1.3, dz: 1.5, size: [0.9, 1.4], top: [0.44, 0.62], fill: 0.7,
-          lanes: { left: { top: [0.44, 0.54], size: [0.85, 1.25], fill: 0.7 }, mid: { top: [0.46, 0.56], size: [0.9, 1.3], fill: 0.72 }, right: { top: [0.48, 0.6], size: [1.0, 1.4], fill: 0.75 } } }, walls: { every: 3.4, size: [1.1, 1.8] } },
+      { name: 'Pour-over', diff: 'black', piece: 'pourover', blurb: 'Down a slab chute and off a slanting pour-over into the scour hole under it.',
+        path: [['s', 44]], widths: [[0, 7], [6, 7], [11, 11], [36, 11], [40, 7]], grades: [[0, 0], [7, -0.3], [29, -0.06], [36, 0]], rough: 0.03, mat: 'rock' },
+      { name: 'Cobble Run', diff: 'dblack', piece: 'cobbles', blurb: 'River cobble packed wall to wall. Put the tyres on top of it.',
+        path: [['s', 14], ['a', 12, 60], ['a', -12, 60], ['s', 4]], widths: [[0, 7], [6, 7], [11, 12], [37, 12], [42, 7]], grades: [[0, 0], [7, -0.1], [40, 0]], rough: 0.04, mat: 'gravel' },
+      { name: 'Log Jam', diff: 'dblack', piece: 'logjam', blurb: 'Round the first hairpin through a jam of logs and root wads at every angle.',
+        path: [['s', 4], ['a', 180, 12], ['s', 4]], widths: [[0, 7], [6, 7], [10, 10], [36, 10], [40, 7]], grades: [[0, 0], [6, -0.04], [40, 0]], rough: 0.03, mat: 'dirt' },
+      { name: 'The Chute', diff: 'dblack', piece: 'chute', blurb: 'Steep and narrow between the gully walls, cobble all the way down and a broken step half way.',
+        path: [['s', 40]], widths: [[0, 7], [6, 7], [10, 9], [32, 9], [35, 7]], grades: [[0, 0], [7, -0.36], [30, -0.05], [33, 0]], rough: 0.03, mat: 'rock' },
+      { name: 'Undercut Bank', diff: 'dblack', piece: 'undercut', blurb: 'A shelf along the cut bank, leaning out over the creek: overhangs on the high side, wedges that tip you off.',
+        path: [['s', 8], ['a', -14, 60], ['a', 14, 60], ['s', 4]], widths: [[0, 7], [6, 7], [10, 10], [33, 10], [37, 7]], grades: [[0, 0], [6, -0.03], [36, 0]], rough: 0.03, mat: 'rock' },
+      { name: 'Boulder Bar', diff: 'dblack', piece: 'bar', blurb: 'Round the second hairpin over a bar of giant river boulders, cobble packed between them.',
+        path: [['s', 4], ['a', -180, 12], ['s', 4]], widths: [[0, 7], [6, 7], [10, 11], [36, 11], [40, 7]], grades: [[0, 0], [6, -0.02], [40, 0]], rough: 0.04, mat: 'gravel' },
+      { name: 'Braided Creek', diff: 'black', piece: 'braid', blurb: 'Channels wind across the creek bed and cut the cobble bars: every crossing lifts a wheel.',
+        path: [['s', 24], ['a', 10, 80], ['a', -10, 80], ['s', 16]], widths: [[0, 7], [6, 7], [11, 13], [62, 13], [67, 7]], grades: [[0, 0], [7, -0.01], [66, 0]], rough: 0.03, mat: 'gravel' },
+      { name: 'Slickrock Bend', diff: 'black', piece: 'slick', blurb: 'Round the last hairpin on polished slickrock that leans one way then the other, step-downs off its sheets.',
+        path: [['s', 4], ['a', 180, 12], ['s', 4]], widths: [[0, 7], [6, 7], [10, 10], [36, 10], [40, 7]], grades: [[0, 0], [6, 0.02], [40, 0]], rough: 0.02, mat: 'rock' },
+      { name: 'Climb-out', diff: 'dblack', piece: 'climbout', blurb: 'Out of the gully at 26% over a rock rib and boulder steps, the lean swapping sides.',
+        path: [['s', 50]], widths: [[0, 7], [6, 7], [10, 11], [41, 11], [45, 7]], grades: [[0, 0], [7, 0.26], [40, 0.04], [43, 0]], rough: 0.03, mat: 'rock' },
       { name: 'Finish', diff: 'green', blurb: 'Out of the gully.', finish: true,
         path: [['s', 16]], width: 7, grades: [[0, 0]], rough: 0.02, mat: 'gravel', lumps: 0.03 },
     ],
     roads: [
-      { name: 'Gully Track', from: { road: 'Slab Track', near: [8, -77] }, ctrl: [[19, -66]], to: 'start', width: 5 },
-      { name: 'Gully Exit', from: 'finish', ctrl: [[60, -150], [36, -150]], to: { road: 'Slab Track', near: [10, -140] }, width: 5 },
+      { name: 'Gully Track', from: { road: 'Slab Track', near: [8, -77] }, ctrl: [[18, -62]], to: 'start', width: 5 },
+      { name: 'Gully Exit', from: 'finish', ctrl: [[28, -128]], to: { road: 'Slab Track', near: [8, -126] }, width: 5 },
     ],
   },
 ];
@@ -219,6 +214,13 @@ function buildPath(def) {
     C.lineAt = (nm, q) => { const L = C.lines[nm] || C.lines.left, f = clamp(q, 0, L.length - 1), i = Math.min(L.length - 2, Math.floor(f)); return lerp(L[i][1], L[i + 1][1], f - i); };
   }
   stages.forEach((st) => { const p = pathPoint(C, st.gateS); st.gate = { x: p.x, z: p.z, h: p.h, tx: p.tx, tz: p.tz }; st.course = def.id; });
+  // set-piece sections (src/maps/cobble_gully.js): their sculpted ground, and the pieces as a list (the
+  // stretch between a section's benches) for tools and tests
+  if (stages.some((q) => q.piece)) {
+    C.ground = groundSet();
+    gullyGround(C.ground, C, (q) => widthAt(C, q) / 2);
+    C.pieceList = stages.filter((q) => q.piece).map((q) => ({ id: q.piece, name: q.name, s0: q.s0 + BENCH_IN, s1: q.s1 - BENCH_OUT, stage: q.n }));
+  }
   // where a run starts: on the level bench just inside the course's mouth, before the start gate (s = 3),
   // facing in (yaw as the vehicles use it)
   { const p = pathPoint(C, 0.5); C.start = { s: 0.5, x: p.x, z: p.z, yaw: Math.atan2(-p.tx, -p.tz) }; }
@@ -272,7 +274,7 @@ function shape(st, u, lat, hw, x, z) {
 // ground height of course C at arc length s, lateral lat (world x, z for the noise)
 export function courseGround(C, s, lat, x, z) {
   const st = C.stageAt(s), p = pathPoint(C, s);
-  return p.h + shape(st, s - st.s0, lat, widthAt(C, s) / 2, x, z);
+  return p.h + shape(st, s - st.s0, lat, widthAt(C, s) / 2, x, z) + (C.ground ? C.ground.at(s, lat, x, z) * smooth(1, 6, s - st.s0) * smooth(1, 6, st.s1 - s) : 0);
 }
 
 // ---------------------------------------------------------------- build
@@ -549,7 +551,7 @@ export function courseRocks(courses, heightAt) {
     for (const st of C.stages) {
       const u0 = BENCH_IN, u1 = st.len - BENCH_OUT, rocky = u1 > u0 && !st.finish;
       // corridor edge rocks (both sides), clear of the gate posts and the benches' spawn footprints
-      if (!st.walls) for (let u = 5; u < st.len - 1; u += 3.4 + R() * 2.6) {
+      if (!st.walls && !st.piece) for (let u = 5; u < st.len - 1; u += 3.4 + R() * 2.6) {
         const s = st.s0 + u, hw = widthAt(C, s) / 2, sd = R() < 0.5 ? -1 : 1;
         if (Math.abs(u - 3) < 2) continue;
         const r = rshape(0.5 + R() * 0.8, 0.8), q = at(s, 0);
@@ -657,6 +659,8 @@ export function courseRocks(courses, heightAt) {
       }
     }
     out.push(...rocks, ...E.rocks);
+    // a set-piece course's own rock (own random streams)
+    if (C.pieceList) out.push(...gullyRocks(C, heightAt, (q) => widthAt(C, q) / 2));
   });
   return out;
 }

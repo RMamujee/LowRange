@@ -19,7 +19,7 @@ const t = TRAILS[0], STAGES = MAP.STAGES;
 const ids = (process.argv[2] || 'lc70,taco,wrx').split(',');
 const from = +(process.argv[3] || 1), to = +(process.argv[4] || STAGES.length), stuckSecs = +(process.argv[5] || 45);
 // autopilot pace (m/s, upper bound of the speed window) per stage
-const PACE = { 'Warm-up': 3, Articulation: 1.8, 'Ledges I': 1.6, 'Side-slope': 1.8, 'Boulder Garden I': 1.5, 'The Climb': 1.6, 'Ledges II': 1.4, 'Bog & Ford': 3.2, 'Notches & Squeezes': 1.2, 'Boulder Garden II': 1.2, 'The Waterfall': 1.2, Summit: 2 };
+const PACE = { 'Warm-up': 3, 'Twister Flats': 1.4, 'Crooked Stairs': 1.3, 'Leaning Sheets': 1.3, 'Talus Run': 1.2, 'Dome Climb': 1.4, 'The Spine': 1.2, 'Bog & Rock Creek': 2.6, 'The Slot': 1.1, 'Pothole Pan': 1.1, 'Chockstone Chimney': 1.1, Summit: 2 };
 
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H; world.numSolverIterations = 8;
 const rocks = generateRocks();
@@ -83,11 +83,11 @@ for (const id of ids) {
       if (rec > 0) {
         rec -= 20 * H;
         if (rec > 2.6) { inp.throttle = 0; inp.brake = 1; inp.steer = 0; } else { d.gear = -1; inp.brake = 0; inp.throttle = 0.55; inp.steer = 0; }
-        if (rec <= 0) { inp.throttle = 0; inp.brake = 1; d.gear = 1; car._line = 0; }
+        if (rec <= 0) { inp.throttle = 0; inp.brake = 1; d.gear = 1; car._line = t.scout ? [0.7, -0.7, 0][tries % 3] : 0; }
         car.step(inp, H); continue;
       }
       if (RETRY > 0 && el - lastGain > RETRY && el - lastRec > RETRY + 4) { tries++; lastRec = el; rec = 3.4; lane = LANES[(LANES.indexOf(lane) + 1) % 3]; car.step(inp, H); continue; }
-      if (i % 100 === 0) car._line = pickLine(s + 2, spec);
+      if (i % 100 === 0 && !(t.scout && el - lastRec < 14)) car._line = t.scout ? 0 : pickLine(s + 2, spec); // (a set-piece trail: on the scout's line, src/maps/scout.js)
       const sl = Math.min(t.length, Math.max(s, 0) + 4 + spec.wheelbase), lk = pathPoint(t, sl), o = (car._line || 0) + lineOf(sl);
       const look = sStart < 0 && best < 5 && p.x < t.pts[0].x - 2 ? { x: t.pts[0].x, z: t.pts[0].z } : { x: lk.x - lk.tz * o, z: lk.z + lk.tx * o };
       const { heading } = car.attitude(), want = Math.atan2(-(look.x - p.x), -(look.z - p.z));
