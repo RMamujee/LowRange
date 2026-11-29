@@ -58,9 +58,16 @@ const { page, errors } = await session();
 // its roof and the hint itself was shown (the start-up parking-brake toast covers the first ~7 s).
 {
   await key(page, 'Enter'); await page.waitForTimeout(3800);
-  await page.evaluate(() => { const c = window.__game.car; c.grace = 1e9; c.chassis.applyImpulse({ x: 0, y: c.mass * 6, z: 0 }, true); c.chassis.applyTorqueImpulse({ x: 0, y: 0, z: c.mass * 5 }, true); }); // half a roll: lands on the roof (9 rolled it over twice, back onto its wheels)
-  // on its roof and at rest for a full second (the top of the roll is upside down and slow for a moment too)
-  const flipped = await page.waitForFunction(() => { const c = window.__game.car, w = window; w.__lid = c.upsideDown() && Math.abs(c.speed()) < 0.5 ? (w.__lid || 0) + 1 : 0; return w.__lid >= 10; }, null, { timeout: 12000, polling: 100 }).then(() => true, () => false);
+  // half a roll about the truck's own long axis (the spawn need not face north): lands on the roof; how hard
+  // depends on the ground there, so a few strengths are tried (too hard rolls it over twice, back onto its wheels)
+  let flipped = false;
+  for (const f of [5, 4.5, 5.5, 4, 6]) {
+    await page.evaluate((f) => { const c = window.__game.car; c.grace = 1e9; c.chassis.applyImpulse({ x: 0, y: c.mass * 6, z: 0 }, true); const q = c.chassis.rotation(), fx = -2 * (q.x * q.z + q.w * q.y), fz = -(1 - 2 * (q.x * q.x + q.y * q.y)), k = c.mass * f / Math.hypot(fx, fz); c.chassis.applyTorqueImpulse({ x: -fx * k, y: 0, z: -fz * k }, true); window.__lid = 0; }, f);
+    // on its roof and at rest for a full second (the top of the roll is upside down and slow for a moment too)
+    flipped = await page.waitForFunction(() => { const c = window.__game.car, w = window; w.__lid = c.upsideDown() && Math.abs(c.speed()) < 0.5 ? (w.__lid || 0) + 1 : 0; return w.__lid >= 10; }, null, { timeout: 6000, polling: 100 }).then(() => true, () => false);
+    if (flipped) break;
+    await page.waitForFunction(() => Math.abs(window.__game.car.speed()) < 0.3 && !window.__game.car.upsideDown(), null, { timeout: 6000, polling: 100 }).catch(() => {});
+  }
   const t = flipped ? await page.waitForFunction(() => /lid/i.test(window.__game.hud.debug().lastToast) && window.__game.hud.debug().lastToast, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => null) : null;
   if (!flipped || !t) { notRun++; console.log('  NOT RUN', `upside-down hint: ${flipped ? 'the truck flipped but the hint never showed (last toast "' + (await page.evaluate(() => window.__game.hud.debug().lastToast)) + '")' : 'the truck did not end up on its roof'}`); }
   else check(!/Press R\b/.test(t) && /Backspace/.test(t), `upside-down toast names Backspace, not R (range): "${t}"`);
@@ -114,8 +121,9 @@ const { page, errors } = await session();
       res[kind]++;
       if (kind !== (e.end ? 'finish' : 'start') || Math.abs(out) < 0.9) res.bad.push(`${e.name} ${e.end ? 'far end' : 'start'}: a ${kind} face (${out.toFixed(2)})`);
     });
+    // (gates within 90 m: on the 640 m Trail Park the trail mouths are 70 m out along the spokes; 45 m was the 400 m map's)
     const S = T.SPAWN, f = [-Math.sin(S.yaw), -Math.cos(S.yaw)];
-    const ahead = ends.map((e) => { const dx = e.x - S.x, dz = e.z - S.z, d = Math.hypot(dx, dz); return { ...e, d, ang: Math.acos((dx * f[0] + dz * f[1]) / d) * 57.3, diff: T.TRAILS.find((t) => t.name === e.name).diff }; }).filter((e) => e.d < 45 && e.ang < 40).sort((a, b) => a.d - b.d);
+    const ahead = ends.map((e) => { const dx = e.x - S.x, dz = e.z - S.z, d = Math.hypot(dx, dz); return { ...e, d, ang: Math.acos((dx * f[0] + dz * f[1]) / d) * 57.3, diff: T.TRAILS.find((t) => t.name === e.name).diff }; }).filter((e) => e.d < 90 && e.ang < 40).sort((a, b) => a.d - b.d);
     return { ...res, ends: ends.length, ahead: ahead.map((e) => `${e.name} ${e.diff} ${e.d.toFixed(0)} m ${e.ang.toFixed(0)} deg`), firstDiff: ahead[0]?.diff };
   });
   check(r.start === r.ends && r.finish === r.ends && r.bad.length === 0, `start gates read START and finish gates FINISH, both faces (${r.start}/${r.finish} faces for ${r.ends} gates${r.bad.length ? '; ' + r.bad.join(', ') : ''})`);

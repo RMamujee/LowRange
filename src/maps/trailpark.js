@@ -327,8 +327,11 @@ const PATHS = [...ROADS, ...TRAILS];
 const grid = makeGrid(SIZE, RES);
 const { N1, CELL } = grid;
 export const { GRID, heightAt, visualHeightAt, materialAt } = grid;
-// facing down the north road; the green Pinyon Two-Track starts off the Ridge Spur, west of it
-export const SPAWN = { x: 0, z: 0, yaw: 0 };
+// facing the green Pinyon Two-Track's mouth, down the spoke that leads to it (the trailhead spawn faces
+// the easy trail: a first drive straight ahead goes there, not into a harder trail's gate; it faced
+// due north before, straight at Granite Steps' blue gate 70 m out)
+const GREEN0 = pathPoint(TRAILS.find((t) => t.diff === 'green'), 0);
+export const SPAWN = { x: 0, z: 0, yaw: +Math.atan2(-GREEN0.x, -GREEN0.z).toFixed(4) };
 
 function bake() {
   // spatial hash of path segments
