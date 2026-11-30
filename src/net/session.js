@@ -8,7 +8,7 @@
 // accepted (src/net/tow.js), capped at the other rig's rated pull.
 import { createTransport } from './transport.js';
 import { Room } from './room.js';
-import { newSnap, encodeState, STATE_BYTES_HOOKED, F, cleanName, parseRoomCode, newRoomCode } from './protocol.js';
+import { newSnap, encodeState, STATE_BYTES_HOOKED, F, cleanName, parseRoomCode, newRoomCode, mudWire } from './protocol.js';
 import { newSample } from './interp.js';
 import { sampleTruck, pointOn } from './sample.js';
 import { TowLink, movingAnchor, setAnchor, hookLocal, nearEnd, ratedPull, TOW } from './tow.js';
@@ -22,6 +22,7 @@ import { PEER_MARKS } from '../hud/mapview.js';
 const NAME_KEY = 'lowrange.net.name';
 const ROOM_KEY = 'lowrange.net.room';        // sessionStorage: stay in the room across a map switch (page reload) in this tab
 const SEND_EVERY = 0.05;                     // s: 20 Hz
+const MUD_EVERY = 500, MUD_FAST = 100;       // ms between mud messages: 2 Hz while it changes; a wash / respawn goes out at once
 const WEB_URL = 'https://lowrange.vercel.app/'; // invite links from the desktop app point at the web build
 const fmtTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const IDS = new Set(VEHICLES.map((v) => v.id));
@@ -33,13 +34,14 @@ function loadName() {
 }
 
 export function createSession(ctx) {
-  // ctx: { game, courses, toast, scene, camera, getCar, getInput, isDriving, mapId, maps, winch, noOutline }
+  // ctx: { game, courses, toast, scene, camera, getCar, getInput, isDriving, mapId, maps, winch, noOutline, getMud }
   const mapName = (id) => ctx.maps.find((m) => m.id === id)?.name ?? id;
   const S = {
     name: loadName(), code: null, room: null, transport: null, busy: false, status: '', error: '', copied: false,
     remotes: new Map(), colors: new Map(), nextColor: 0, bests: new Map(),
     sendAcc: 0, seq: 0, cfg: 0, carKey: '', snap: newSnap(), buf: new Uint8Array(STATE_BYTES_HOOKED),
     ask: null, line: null, req: null, tow: null, uiT: 0, healthAt: 0, watch: null, frustum: newFrustum(),
+    mudRaw: { body: 0, tyre: 0, dry: 0 }, mudQ: { b: 0, w: 0, d: 0 }, mudSent: { b: 0, w: 0, d: 0 }, mudAt: -1e9,
   };
 
   // ---------------- the local truck's look, as sent
@@ -51,7 +53,25 @@ export function createSession(ctx) {
     if (key !== S.carKey) { S.carKey = key; S.cfg = (S.cfg + 1) & 255; }
     return { id: s.id, cfg: S.cfg, tyreSize: b.tyreSize | 0, lift: b.lift | 0, travel: b.travel === 'long' ? 'long' : 'stock', paint: b.paint ?? null, rim: b.rim ?? null };
   }
-  const me = () => ({ name: S.name, map: ctx.mapId, car: myCar(), run: '' });
+  // the local truck's mud as drawn (main.js getMud), in the wire form (hello / info carry the current levels)
+  function myMud() {
+    const r = ctx.getMud?.(S.mudRaw);
+    return r ? mudWire(r.body, r.tyre, r.dry, S.mudQ) : null;
+  }
+  function me() {
+    const q = myMud();
+    return { name: S.name, map: ctx.mapId, car: myCar(), run: '', mud: q ? { b: q.b, w: q.w, d: q.d } : undefined };
+  }
+  // per frame: a 'mud' message when the levels changed (by a whole percent), at most 2 a second, or
+  // within 0.1 s when the truck was cleaned (a wash, a respawn, a new truck)
+  function sendMud(room, now) {
+    const q = myMud(), s = S.mudSent;
+    if (!q || (q.b === s.b && q.w === s.w && q.d === s.d)) return;
+    const big = q.b < s.b - 10 || q.w < s.w - 10 || (q.b === 0 && s.b > 0) || (q.w === 0 && s.w > 0);
+    if (now - S.mudAt < (big ? MUD_FAST : MUD_EVERY)) return;
+    s.b = q.b; s.w = q.w; s.d = q.d; S.mudAt = now;
+    room.send({ t: 'mud', b: q.b, w: q.w, d: q.d });
+  }
   // a peer's rig as we draw it: its id from our list, its look through the garage's own checks
   function specOf(car) {
     const base = VEHICLES.find((v) => v.id === car.id);
@@ -97,7 +117,7 @@ export function createSession(ctx) {
       const kind = new URLSearchParams(location.search).get('net') === 'loop' ? 'loop' : 'p2p';
       const t = await createTransport(kind, { roomId: 'room-' + code, password: 'lowrange-' + code, onError });
       S.transport = t; S.code = code;
-      S.room = new Room({ transport: t, me, ids: IDS, on: { join: onJoin, leave: onLeave, info: onInfo, run: onRun, tow: onTow, line: () => {}, full: onFull } });
+      S.room = new Room({ transport: t, me, ids: IDS, on: { join: onJoin, leave: onLeave, info: onInfo, run: onRun, tow: onTow, line: () => {}, mud: onMud, full: onFull } });
       S.room.start();
       S.healthAt = performance.now() + 9000;
       S.status = 'In the room. Waiting for players: send them the code or the invite link.';
@@ -183,9 +203,10 @@ export function createSession(ctx) {
     if (p.state === 'version' && !p.warned) { p.warned = true; note('A player is on another game version: reload both games to update', 6); }
     const R = S.remotes.get(p.id);
     if (R && ch?.carChanged) { disposeView(R); }
-    if (R?.view) R.view.setName(p.name);
+    if (R?.view) { R.view.setName(p.name); R.view.setMud(p.mud); }
     ui.render();
   }
+  function onMud(p) { S.remotes.get(p.id)?.view?.setMud(p.mud); }
   function onLeave(p, why) {
     if (p.name) note(`${p.name} ${why === 'lost' ? 'lost connection' : why === 'ignored' ? 'was ignored (flooding)' : why === 'full' ? 'could not join (room full)' : 'left'}`);
     if (S.tow?.id === p.id) dropTow(null, true);
@@ -221,7 +242,7 @@ export function createSession(ctx) {
   }
   function disposeView(R) { if (R.view) { R.view.dispose(); R.view = null; R.carKey = ''; } }
   function disposeRemote(R) { disposeView(R); if (R.rope) { R.rope.dispose(); R.rope = null; } }
-  function updateRemote(p, now) {
+  function updateRemote(p, now, dt) {
     const R = remoteOf(p);
     const here = p.state === 'ok' && p.map === ctx.mapId && !!p.car;
     if (!here) { if (R.view) disposeView(R); R.shown = false; return; }
@@ -233,6 +254,7 @@ export function createSession(ctx) {
       R.spec = spec; R.carKey = key;
       R.view = new RemoteTruck(ctx.scene, spec, { noOutline: ctx.noOutline, color: colorOf(p.id) });
       R.view.setName(p.name);
+      R.view.setMud(p.mud, true); // a truck drawn for the first time (a late join, a new rig) shows its mud as it is
       R.fl = hookLocal(spec, 'front');
       p.buf.radius = spec.tire.radius;
     }
@@ -241,7 +263,7 @@ export function createSession(ctx) {
     R.shown = ok;
     R.view.setVisible(ok);
     if (!ok) return;
-    R.view.update(R.sample, ctx.camera, S.frustum);
+    R.view.update(R.sample, ctx.camera, S.frustum, dt);
     R.rec.x = R.sample.p.x; R.rec.z = R.sample.p.z; R.rec.ground = R.sample.p.y - 0.9;
     p.buf.predict(now, Math.min(300, (p.ping ?? 100) / 2), R.phys);
   }
@@ -429,10 +451,11 @@ export function createSession(ctx) {
     }
     myCar(); // notices a rig / look change
     if (S.lastCfg !== S.cfg) { S.lastCfg = S.cfg; room.broadcastInfo(); }
+    else sendMud(room, now);
     PEER_MARKS.length = 0;
     viewFrustum(ctx.camera, S.frustum);
     for (const p of room.peers.values()) {
-      updateRemote(p, now);
+      updateRemote(p, now, dt);
       const R = S.remotes.get(p.id);
       if (R?.shown) PEER_MARKS.push({ x: R.sample.p.x, z: R.sample.p.z, color: colorOf(p.id) });
     }

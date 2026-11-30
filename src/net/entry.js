@@ -36,7 +36,7 @@ function load() {
 
 export async function openMultiplayer() { const s = await load(); s.open(); return s; }
 
-// ctx: { game, courses, toast, scene, camera, getCar, getInput, getRace, isDriving, mapId, maps, winch, noOutline }
+// ctx: { game, courses, toast, scene, camera, getCar, getInput, getRace, isDriving, mapId, maps, winch, noOutline, getMud }
 export function mountNet(c) {
   ctx = c;
   const bar = document.getElementById('lrMenuBar') || document.getElementById('mActions');

@@ -84,7 +84,7 @@ export function toonPatch(shader, material) {
   Object.assign(shader.uniforms, TOON);
   shader.uniforms.uOutlineId = { value: outlineId(material) }; // per material
   if (material.userData.fade) fadePatch(shader, material.userData.fade);
-  if (material.userData.mudCoat) mudCoatPatch(shader, material.userData.mudCoat); // [tyre fx]
+  if (material.userData.mudCoat) mudCoatPatch(shader, material.userData.mudCoat, material.mudU); // [tyre fx] (mudU: another player's truck's own coat uniforms, src/net/remote_view.js)
   if (material.userData.world) {
     shader.fragmentShader = '#define TOON_WORLD\n' + shader.fragmentShader;
     // calmer textures on world props (canopies, bushes, stones): each texel keeps its own crisp

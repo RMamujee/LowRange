@@ -23,8 +23,10 @@ float mudN3(vec3 p) {
              mix(mix(mudH3(i + vec3(0, 0, 1)), mudH3(i + vec3(1, 0, 1)), f.x), mix(mudH3(i + vec3(0, 1, 1)), mudH3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 
-export function mudCoatPatch(shader, kind) {
-  Object.assign(shader.uniforms, MUD_COAT);
+// uniforms: the set this material reads (the local truck: MUD_COAT; another player's truck in a
+// multiplayer room has its own, src/net/remote_view.js); one program either way
+export function mudCoatPatch(shader, kind, uniforms = MUD_COAT) {
+  Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nuniform mat4 uMudInv;\nvarying vec3 vMudL;\nvarying vec3 vMudO;')
     .replace('#include <project_vertex>', '#include <project_vertex>\nvMudO = transformed;\nvMudL = (uMudInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -55,22 +57,7 @@ export class MudCoat {
   adopt(view) {
     for (const m of this.own) m.dispose();
     this.own.length = 0;
-    const wheels = new Set();
-    view.wheels.forEach((w) => w.traverse((o) => wheels.add(o)));
-    const keep = new Set([...view.tailMats, ...Object.values(view.body.userData.lights || {})]);
-    const copies = new Map(); // original -> { body, tyre }
-    const copy = (m, kind) => {
-      if (!m || !m.isMeshStandardMaterial || m.transparent || keep.has(m)) return m;
-      let c = copies.get(m);
-      if (!c) copies.set(m, (c = {}));
-      if (!c[kind]) { c[kind] = m.clone(); c[kind].userData = { ...m.userData, mudCoat: kind }; this.own.push(c[kind]); }
-      return c[kind];
-    };
-    view.root.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const kind = wheels.has(o) ? 'tyre' : 'body';
-      o.material = Array.isArray(o.material) ? o.material.map((m) => copy(m, kind)) : copy(o.material, kind);
-    });
+    coatMaterials(view, this.own);
   }
 
   // adopt a new truck's materials once, then feed the shared uniforms every frame
@@ -81,7 +68,7 @@ export class MudCoat {
       fx.tyreMud.fill(0); fx.bodyMud = 0; // a fresh truck arrives clean
       this.adopt(view);
       const s = car.spec;
-      MUD_COAT.uMudLine.value.set(s.axleY - s.tire.radius * 0.35, s.tire.radius * 1.5 + 0.2);
+      mudLine(s, MUD_COAT.uMudLine.value);
     }
     let tm = 0;
     for (const x of fx.tyreMud) tm = Math.max(tm, x);
@@ -93,3 +80,35 @@ export class MudCoat {
   }
 }
 const _dried = new THREE.Color();
+
+// the coat's chassis-local height at no mud and its rise at full, for a spec (into a Vector2)
+export const mudLine = (s, out) => out.set(s.axleY - s.tire.radius * 0.35, s.tire.radius * 1.5 + 0.2);
+
+// Give a vehicle view its own copies of its materials, marked for the coat (see MudCoat.adopt);
+// the copies are pushed onto own for the caller to dispose. uniforms: a set of its own for these
+// copies (gfx/toon.js hands material.mudU to mudCoatPatch), else the shared MUD_COAT.
+export function coatMaterials(view, own, uniforms = null) {
+  const wheels = new Set();
+  view.wheels.forEach((w) => w.traverse((o) => wheels.add(o)));
+  const keep = new Set([...view.tailMats, ...Object.values(view.body.userData.lights || {})]);
+  const copies = new Map(); // original -> { body, tyre }
+  const copy = (m, kind) => {
+    if (!m || !m.isMeshStandardMaterial || m.transparent || keep.has(m)) return m;
+    let c = copies.get(m);
+    if (!c) copies.set(m, (c = {}));
+    if (!c[kind]) { c[kind] = m.clone(); c[kind].userData = { ...m.userData, mudCoat: kind }; if (uniforms) c[kind].mudU = uniforms; own.push(c[kind]); }
+    return c[kind];
+  };
+  view.root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const kind = wheels.has(o) ? 'tyre' : 'body';
+    o.material = Array.isArray(o.material) ? o.material.map((m) => copy(m, kind)) : copy(o.material, kind);
+  });
+}
+
+// a set of coat uniforms of its own (another player's truck)
+export function mudUniforms() {
+  return { uMudBody: { value: 0 }, uMudTyre: { value: 0 }, uMudCol: { value: new THREE.Color(RAMP.mud[2]) }, uMudLine: { value: new THREE.Vector2(-0.6, 1) }, uMudInv: { value: new THREE.Matrix4() } };
+}
+// the coat's colour for a dryness (0: fresh, wet and dark .. 0.75: dried pale), as MudCoat.update sets it
+export const mudColour = (dry, out) => out.set(RAMP.mud[2]).lerp(_dried.set(RAMP.mud[0]), dry);

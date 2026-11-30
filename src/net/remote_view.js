@@ -4,9 +4,17 @@
 // Built once per player and rig (geometry shared with the art, cloned once like any truck); nothing
 // is allocated per frame here. Plus a name tag (a sprite drawn once per name) and, for lines that
 // are not our own winch's, a straight rope segment.
+//
+// Mud: the owner's three coat levels (src/fx/mud_coat.js: body, tyres, dryness) arrive a couple of
+// times a second (src/net/room.js p.mud) and are eased towards here. A truck that has never been
+// muddy keeps the shared materials; the first mud gives it its own copies of them (as the local truck
+// gets, coatMaterials) reading a uniform set of its own, so the same shader and the same object-space
+// blotches as on the owner's screen. The copies are disposed with the truck (a player leaving or
+// changing rig); textures and geometry stay shared, and the coat's two programs are the local truck's.
 import * as THREE from 'three';
 import { VehicleView } from '../vehicle_view.js';
 import { CrashModel } from '../damage/crash.js';
+import { coatMaterials, mudUniforms, mudLine, mudColour } from '../fx/mud_coat.js';
 
 class PBody {
   constructor() { this.t = { x: 0, y: 0, z: 0 }; this.r = { x: 0, y: 0, z: 0, w: 1 }; }
@@ -89,6 +97,7 @@ function putPose(obj, b) { const t = b.t, r = b.r; obj.position.set(t.x, t.y, t.
 const RIG_NEAR = 20; // m from the camera: inside (and in view), the full suspension rig is drawn and animated
 const _sph = new THREE.Sphere(new THREE.Vector3(), 4);
 const _m = new THREE.Matrix4();
+const MUD_EASE = 0.3; // s: time constant of the eased coat (a wash or respawn fades out in about a second)
 // the camera's view volume, into f (once per frame for all remote trucks)
 export const newFrustum = () => new THREE.Frustum();
 export function viewFrustum(camera, f) { camera.updateMatrixWorld(); _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); return f.setFromProjectionMatrix(_m); }
@@ -115,6 +124,32 @@ export class RemoteTruck {
     this.rig = this.view.root.children.filter((o) => !keep.has(o));
     for (const o of this.rig) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
     this.near = true;
+    this.mud = { b: 0, w: 0, d: 0 }; this.mudTo = { b: 0, w: 0, d: 0 }; // drawn, target
+    this.mudU = null; this.mudOwn = [];
+  }
+  // m: { b, w, d } (src/net/protocol.js checkMud) or null (clean); snap: no easing (a new truck)
+  setMud(m, snap = false) {
+    const T = this.mudTo;
+    T.b = m ? m.b : 0; T.w = m ? m.w : 0; T.d = m ? m.d : 0;
+    if (snap) { this.mud.b = T.b; this.mud.w = T.w; this.mud.d = T.d; }
+  }
+  updateMud(dt) {
+    const M = this.mud, T = this.mudTo, k = 1 - Math.exp(-Math.max(0, dt) / MUD_EASE);
+    M.b += (T.b - M.b) * k; M.w += (T.w - M.w) * k; M.d += (T.d - M.d) * k;
+    if (Math.abs(T.b - M.b) < 0.002) M.b = T.b;
+    if (Math.abs(T.w - M.w) < 0.002) M.w = T.w;
+    if (Math.abs(T.d - M.d) < 0.002) M.d = T.d;
+    if (!this.mudU) {
+      if (M.b <= 0 && M.w <= 0) return; // clean so far: shared materials, nothing to do
+      this.mudU = mudUniforms();
+      mudLine(this.spec, this.mudU.uMudLine.value);
+      coatMaterials(this.view, this.mudOwn, this.mudU);
+    }
+    const U = this.mudU, body = this.view.body;
+    U.uMudBody.value = M.b; U.uMudTyre.value = M.w;
+    mudColour(M.d, U.uMudCol.value);
+    // world -> chassis from the pose just set (the root stays at the origin)
+    if (this.visible) U.uMudInv.value.compose(body.position, body.quaternion, body.scale).invert();
   }
   setName(name) {
     if (name === this.name) return;
@@ -134,7 +169,8 @@ export class RemoteTruck {
   }
   // s: a sample; camera for the tag fade
   // frustum: the camera's view volume this frame (a truck outside it gets no rig update)
-  update(s, camera, frustum = null) {
+  // dt: s since the last frame (for the eased mud)
+  update(s, camera, frustum = null, dt = 0) {
     this.puppet.pose(s);
     const d = this.puppet.dt;
     d.gear = s.flags & 2 ? -1 : 0; d.running = !!(s.flags & 4);
@@ -151,6 +187,7 @@ export class RemoteTruck {
       putPose(v.body, P.chassis); for (let i = 0; i < 4; i++) putPose(v.wheels[i], P.wheels[i]);
       v.lamps.update(this.lamps);
     }
+    this.updateMud(dt);
     if (this.tag) {
       this.tag.position.set(s.p.x, s.p.y + this.tagY, s.p.z);
       this.tag.visible = this.visible && dist < 220;
@@ -159,6 +196,8 @@ export class RemoteTruck {
   }
   dispose() {
     this.view.dispose();
+    for (const m of this.mudOwn) m.dispose(); // (the shared originals are left alone)
+    this.mudOwn.length = 0; this.mudU = null;
     if (this.tag) { this.scene.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); this.tag = null; }
   }
 }

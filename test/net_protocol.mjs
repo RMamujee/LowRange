@@ -4,8 +4,11 @@
 //     everything that decodes is finite and inside its limits, every room message that passes is clean
 //  3. room: rate limits, a flooding peer is ignored, the 8-player cap, another protocol version,
 //     line targets that name nobody, names and trails capped and stripped
+//  4. one peer can speak only for itself
+//  5. mud levels: round trip within half a percent, hostile values, late join (hello), rate limit,
+//     only the sender's own truck, an older client's hello without mud
 //   node test/net_protocol.mjs
-import { newSnap, encodeState, decodeState, STATE_BYTES, STATE_BYTES_HOOKED, F, checkMsg, cleanText, cleanName, PROTO, MAX_PEERS, Bucket, newRoomCode, parseRoomCode, ROOM_LEN, MSG_MAX_BYTES } from '../src/net/protocol.js';
+import { newSnap, encodeState, decodeState, STATE_BYTES, STATE_BYTES_HOOKED, F, checkMsg, cleanText, cleanName, PROTO, MAX_PEERS, Bucket, newRoomCode, parseRoomCode, ROOM_LEN, MSG_MAX_BYTES, mudWire, checkMud } from '../src/net/protocol.js';
 import { Room, ROOM } from '../src/net/room.js';
 
 let fails = 0;
@@ -214,6 +217,78 @@ function fakeTransport() {
   check(ev.includes('full'), "'full' from the first peer right after we joined (no one else here): the room is full, we are turned away");
   t += ROOM.JOIN_WINDOW + 1; ev.length = 0; T.join('y'); T.msg({ t: 'full' }, 'y');
   check(!ev.includes('full') && ev.includes('leave:y:full'), "'full' long after we joined: only that peer is dropped");
+}
+// ---------------- 5. mud on a truck
+{
+  let worstMud = 0, okR = true;
+  for (let k = 0; k < 5000; k++) {
+    const body = R(0, 1), tyre = R(0, 1), dry = R(0, 0.75);
+    const w = mudWire(body, tyre, dry);
+    const r = checkMsg(JSON.stringify({ t: 'mud', ...w }), IDS);
+    if (!r || r.t !== 'mud' || !Number.isInteger(w.b) || !Number.isInteger(w.w) || !Number.isInteger(w.d)) { okR = false; continue; }
+    worstMud = Math.max(worstMud, Math.abs(r.b - body), Math.abs(r.w - tyre), Math.abs(r.d - dry));
+  }
+  check(okR && worstMud <= 0.005 + 1e-9, `mud levels round trip within half a percent (worst ${(worstMud * 100).toFixed(3)} %)`);
+  const w0 = mudWire(NaN, Infinity, -Infinity), w1 = mudWire(7, -3, 9);
+  check(w0.b === 0 && w0.w === 0 && w0.d === 0 && w1.b === 100 && w1.w === 0 && w1.d === 75, `out of range / NaN / Infinity in: on the wire clamped and finite (${JSON.stringify(w0)} ${JSON.stringify(w1)})`);
+  const hostileMud = [{ t: 'mud' }, { t: 'mud', b: NaN, w: 0, d: 0 }, { t: 'mud', b: '50', w: 0, d: 0 }, { t: 'mud', b: null, w: 1, d: 1 }, { t: 'mud', b: [50], w: 1, d: 1 },
+    { t: 'mud', b: 1e308, w: -1e308, d: 1e9 }, { t: 'mud', b: 50, w: 50, d: 50, id: 'good', peer: 'good', who: 'good' }, '{"t":"mud","b":1e999,"w":0,"d":0}', { t: 'mud', b: { valueOf: () => 5 }, w: 0, d: 0 },
+    { t: 'hello', v: PROTO, name: 'M', map: 'park', car: { id: 'lc70', cfg: 1 }, mud: { b: Infinity, w: 0, d: 0 } }, { t: 'hello', v: PROTO, name: 'M', mud: 'dirty' }, { t: 'info', v: PROTO, name: 'M', mud: { b: 500, w: -5, d: 99 } },
+    { t: 'mud', b: 50, w: 50, d: 50, __proto__: { polluted: 1 } }];
+  const outs = hostileMud.map((m) => { try { return checkMsg(m, IDS); } catch { return 'threw'; } });
+  const inRange = (r) => [r.b, r.w, r.d].every(Number.isFinite) && r.b >= 0 && r.b <= 1 && r.w >= 0 && r.w <= 1 && r.d >= 0 && r.d <= 0.75;
+  check(outs.slice(0, 5).every((r) => r === null), `a mud message with a missing, non-number or non-finite field is dropped (${JSON.stringify(outs.slice(0, 5))})`);
+  check(outs[5] && inRange(outs[5]) && outs[5].b === 1 && outs[5].w === 0 && outs[5].d === 0.75, `huge values are clamped (${JSON.stringify(outs[5])})`);
+  check(outs[6] && Object.keys(outs[6]).sort().join() === 'b,d,t,w' && inRange(outs[6]), `extra fields (an id naming someone else) are not carried: ${JSON.stringify(outs[6])}`);
+  check(outs[7] === null && outs[8] === null, 'JSON 1e999 (Infinity) and an object with valueOf are dropped');
+  check(outs[9] && outs[9].mud === null && outs[9].name === 'M' && outs[10]?.mud === null, 'a hello with bad mud is still a hello, with no mud');
+  check(outs[11]?.mud && outs[11].mud.b === 1 && outs[11].mud.w === 0 && outs[11].mud.d === 0.75, `info mud out of range is clamped: ${JSON.stringify(outs[11]?.mud)}`);
+  check(outs[12] === null, 'a mud message object with another prototype is refused');
+  check(outs.every((r) => r !== 'threw') && ({}).polluted === undefined, 'nothing throws, no prototype pollution');
+  check(checkMud({ b: 12.4, w: 99.6, d: 30 })?.b === 0.12 && checkMud({ b: 12.4, w: 99.6, d: 30 }).w === 1, 'fractional percents are rounded');
+  let fzThrew = 0, fzBad = 0;
+  for (let k = 0; k < 20000; k++) {
+    const vals = [() => R(-1e6, 1e6), () => NaN, () => Infinity, () => null, () => 'x', () => [1], () => ({}), () => true, () => Math.floor(R(0, 101))];
+    const pick = () => vals[Math.floor(R(0, vals.length))]();
+    const m = rnd() < 0.5 ? { t: 'mud', b: pick(), w: pick(), d: pick() } : { t: rnd() < 0.5 ? 'hello' : 'info', v: PROTO, name: 'z', mud: rnd() < 0.2 ? pick() : { b: pick(), w: pick(), d: pick() } };
+    try { const r = checkMsg(rnd() < 0.3 ? JSON.stringify(m) : m, IDS); if (r) { const x = r.t === 'mud' ? r : r.mud; if (x && !inRange(x)) fzBad++; } } catch { fzThrew++; }
+  }
+  check(fzThrew === 0 && fzBad === 0, `20000 random mud / hello messages: none throws, every level let through is in range (${fzThrew}, ${fzBad})`);
+
+  // room: late join, own truck only, rate limit (the newest is applied later, never lost)
+  let t = 0; const T = fakeTransport(), ev = [];
+  let mine = { b: 40, w: 90, d: 10 };
+  const room = new Room({ transport: T, me: () => ({ name: 'Me', map: 'park', car: { id: 'lc70', cfg: 1 }, mud: mine }), ids: IDS, now: () => t, on: { info: () => {}, leave: () => {}, mud: (p) => ev.push(p.id + ':' + p.mud.b) } });
+  room.start();
+  T.join('a'); T.join('b');
+  const h = T.sent.find((s) => s.m.t === 'hello' && s.to === 'a');
+  check(h && h.m.mud && h.m.mud.b === 40 && h.m.mud.w === 90 && checkMsg(JSON.parse(JSON.stringify(h.m)), IDS)?.mud?.b === 0.4, `a newcomer is sent our mud in the hello (${JSON.stringify(h?.m.mud)})`);
+  T.msg({ t: 'mud', b: 50, w: 50, d: 0 }, 'a');
+  check(room.peers.get('a').mud === null, 'mud from a peer before its hello is not heard');
+  T.msg({ t: 'hello', v: PROTO, name: 'A', map: 'park', car: { id: 'taco', cfg: 1 }, mud: { b: 70, w: 20, d: 5 } }, 'a');
+  T.msg({ t: 'hello', v: PROTO, name: 'B', map: 'park', car: { id: 'taco', cfg: 1 } }, 'b'); // an older client: no mud field
+  const pa = room.peers.get('a'), pb = room.peers.get('b');
+  check(pa.mud?.b === 0.7 && pa.mud.w === 0.2 && pa.mud.d === 0.05, `a late joiner's hello gives its mud (${JSON.stringify(pa.mud)})`);
+  check(pb.state === 'ok' && pb.mud === null, 'a hello without mud (an older client) is fine: no mud, drawn clean');
+  T.msg({ t: 'mud', b: 10, w: 0, d: 0, id: 'b' }, 'a');
+  check(pa.mud.b === 0.1 && pb.mud === null, "a 'mud' message changes only its sender's truck");
+  T.msg({ t: 'mud', b: 'NaN', w: 0, d: 0 }, 'a');
+  check(pa.mud.b === 0.1, 'a bad mud message changes nothing');
+  T.msg({ t: 'info', v: PROTO, name: 'A', map: 'park', car: { id: 'taco', cfg: 1 } }, 'a');
+  check(pa.mud.b === 0.1, 'an info without mud leaves the mud as it was');
+  ev.length = 0;
+  t += 10000;
+  for (let i = 0; i < 20; i++) T.msg({ t: 'mud', b: i + 1, w: 0, d: 0 }, 'a'); // 20 in one instant
+  const applied = ev.length;
+  check(applied <= ROOM.MUD_BURST && pa.mud.b < 0.2 && room.peers.has('a'), `20 mud messages at once: ${applied} applied now (burst ${ROOM.MUD_BURST}), the peer stays`);
+  for (let k = 0; k < 20; k++) { t += 100; room.tick(); }
+  check(pa.mud.b === 0.2 && ev.length === applied + 1, `... the newest one is applied at the next free slot and only it (b ${pa.mud.b}, ${ev.length} applied in all)`);
+  let n2 = 0; ev.length = 0;
+  for (let k = 0; k < 100; k++) { t += 50; T.msg({ t: 'mud', b: k % 100, w: 0, d: 0 }, 'a'); room.tick(); n2 = ev.length; }
+  check(n2 <= ROOM.MUD_BURST + 5 * ROOM.MUD_RATE + 1, `5 s of mud at 20 a second: ${n2} applied (rate ${ROOM.MUD_RATE} / s, burst ${ROOM.MUD_BURST})`);
+  mine = { b: 0, w: 0, d: 0 }; room.broadcastInfo();
+  const inf = T.sent[T.sent.length - 1];
+  check(inf.m.t === 'info' && inf.m.mud.b === 0 && inf.to === undefined, 'info (a new truck) carries the mud to everyone');
 }
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

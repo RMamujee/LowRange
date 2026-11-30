@@ -182,6 +182,23 @@ function checkCar(c, ids) {
   return out;
 }
 
+// Mud on a truck (src/fx/mud_coat.js draws it from three numbers): the body coat, the tyres (the
+// most caked one: the shader paints all four alike) and how far the mud has dried. On the wire as
+// whole percent { b, w, d }: b, w 0..100, d 0..75. A 'mud' message carries the sender's own truck
+// only (there is no field naming another); hello / info carry it too, for a late joiner. Added in
+// a way older clients ignore (an unknown message type, an extra hello field), so PROTO is unchanged.
+export const MUD_DRY_MAX = 0.75;
+const pct = (v, max) => Math.round(clamp(fin(v), 0, max) * 100);
+// local levels (0..1, 0..1, 0..0.75) -> the wire form, into out
+export function mudWire(body, tyre, dry, out = {}) { out.b = pct(body, 1); out.w = pct(tyre, 1); out.d = pct(dry, MUD_DRY_MAX); return out; }
+// the wire form -> levels { b, w, d } as fractions, or null (a missing or non-finite field)
+export function checkMud(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const b = num(m.b, 0, 100), w = num(m.w, 0, 100), d = num(m.d, 0, MUD_DRY_MAX * 100);
+  if (b === null || w === null || d === null) return null;
+  return { b: Math.round(b) / 100, w: Math.round(w) / 100, d: Math.round(d) / 100 };
+}
+
 // raw: whatever arrived; ids: the set of rig ids this client knows. Returns a clean message or null.
 export function checkMsg(raw, ids = new Set()) {
   let m = raw;
@@ -201,7 +218,7 @@ export function checkMsg(raw, ids = new Set()) {
       if (v === null) return null;
       if (v !== PROTO) return { t, v }; // another version: only its version number is read
       const map = typeof m.map === 'string' && MAPS_OK.has(m.map) ? m.map : null;
-      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48) };
+      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud) };
     }
     case 'full': case 'bye': return { t };
     case 'bad': return { t, v: int(m.v, 0, 1e6) ?? 0 };
@@ -219,6 +236,7 @@ export function checkMsg(raw, ids = new Set()) {
       if (m.op === 'hooked') out.cap = num(m.cap, 0, 2e5) ?? 0;
       return out;
     }
+    case 'mud': { const mud = checkMud(m); return mud ? { t, ...mud } : null; }
     case 'line': { // who a player's line is hooked to (for drawing it on everyone's screen)
       const target = m.target === null || m.target === undefined ? null : isPeerId(m.target) ? m.target : undefined;
       if (target === undefined) return null;

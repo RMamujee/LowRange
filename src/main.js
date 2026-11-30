@@ -937,7 +937,15 @@ if (qp.has('o')) ['optAuto', 'optLow', 'optAir'].forEach((id, i) => { const c = 
 openMenu();
 if (qp.get('go')) { qp.delete('go'); history.replaceState(null, '', '?' + qp.toString()); startDrive(); }
 requestAnimationFrame(frame);
+// [net] the truck's mud as the coat draws it (src/fx/mud_coat.js), for other players' screens; into o, no allocation
+function getMud(o) {
+  const fresh = !view || mudCoat.view !== view; // a new truck not drawn yet: it arrives clean
+  let t = 0;
+  if (!fresh) for (let i = 0; i < 4; i++) t = Math.max(t, fx.tyreMud[i]);
+  o.body = fresh ? 0 : fx.bodyMud; o.tyre = t; o.dry = Math.min(0.75, fx.mudAge / 90);
+  return o;
+}
 // [net] multiplayer (src/net/): reads the game, adds a menu button, loads the rest on demand
-mountNet({ game, courses, toast: (m, s) => toast(m, s), scene, camera, getCar: () => car, getInput: () => input, getRace: () => race, isDriving: () => playing && !paused, mapId: MAP_ID, maps: MAPS, winch, noOutline });
+mountNet({ game, courses, toast: (m, s) => toast(m, s), scene, camera, getCar: () => car, getInput: () => input, getRace: () => race, isDriving: () => playing && !paused, mapId: MAP_ID, maps: MAPS, winch, noOutline, getMud });
 // expose for debugging in the console
 window.__game = { get quality() { return qualityState(); }, hud, get parkBrake() { return parkBrake; }, get paused() { return paused; }, get car() { return car; }, get view() { return view; }, get activeTrail() { return game.active; }, get race() { return race; }, map: MAP_ID, world, input, cam: camState, garage, spawns: SPAWNS, spawnAt, get lastSpawn() { return lastSpawn; }, get crawl() { return crawl?.snapshot() ?? null; }, get tyres() { return car?.tyre.state ?? null; }, fx, mudView, winch, gfx: { renderer, pixels, scene, camera, sun } };

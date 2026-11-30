@@ -15,13 +15,15 @@ export const ROOM = {
   HELLO_WAIT: 8000,     // ms after connecting without a hello: listed as not answering
   STATE_RATE: 30, STATE_BURST: 45,   // snapshots per second a peer may send us
   MSG_RATE: 8, MSG_BURST: 24,        // room messages per second
+  MUD_RATE: 4, MUD_BURST: 6,         // of those, mud levels applied per second (a sender keeps to 2; the newest waiting one is applied later)
   FLOOD: 400,           // messages dropped by the limiter before a peer is ignored for good
   JOIN_WINDOW: 20000,   // ms after we joined in which a 'full' from a peer we are still waiting on can turn us away
 };
 
 export class Room {
   // transport: from createTransport; me(): { name, map, car, run }; ids: Set of rig ids we can draw;
-  // on: { join(p), leave(p), info(p), run(p, m), tow(p, m), line(p, m), full(), error(e) }
+  // on: { join(p), leave(p), info(p), run(p, m), tow(p, m), line(p, m), mud(p), full(), error(e) }
+  // me() may also give mud: the local truck's mud in the wire form (protocol.mudWire), sent in hello / info
   constructor({ transport, me, ids, on = {}, now = () => performance.now() }) {
     this.t = transport; this.me = me; this.ids = ids; this.on = on; this.now = now;
     this.peers = new Map();
@@ -41,7 +43,7 @@ export class Room {
     t.onState((raw, id) => this.gotState(raw, id));
   }
 
-  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '' }; }
+  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '', mud: m.mud }; }
   // our name / map / truck changed
   broadcastInfo() { if (!this.left) this.t.sendMsg(this.hello('info')); }
 
@@ -54,6 +56,7 @@ export class Room {
       id, name: '', map: null, car: null, v: null, state: 'connecting', ping: null, joinedAt: now, lastSeen: now,
       buf: new SnapBuffer(), bState: new Bucket(ROOM.STATE_RATE, ROOM.STATE_BURST), bMsg: new Bucket(ROOM.MSG_RATE, ROOM.MSG_BURST),
       line: null, run: '', pinging: false, snaps: 0,
+      mud: null, mudNext: null, bMud: new Bucket(ROOM.MUD_RATE, ROOM.MUD_BURST), // its truck's mud { b, w, d } (null: never told: drawn clean)
     };
     this.peers.set(id, p);
     this.t.sendMsg(this.hello(), id);
@@ -91,6 +94,7 @@ export class Room {
       const first = p.state !== 'ok';
       const carChanged = JSON.stringify(p.car) !== JSON.stringify(m.car);
       p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run;
+      if (m.mud) { p.mud = m.mud; p.mudNext = null; } // (an older client sends none: its truck stays as it was, clean)
       if (carChanged || first) p.buf.clear();
       if (m.t === 'hello' && first) this.t.sendMsg(this.hello('info'), id); // answer a late joiner's hello with ours
       this.on.info?.(p, { first, carChanged });
@@ -109,6 +113,7 @@ export class Room {
     }
     if (m.t === 'bye') { this.peerLeave(id, 'left'); return; }
     if (p.state !== 'ok') return;
+    if (m.t === 'mud') { p.mudNext = { b: m.b, w: m.w, d: m.d }; this.applyMud(p, this.now()); return; }
     if (m.t === 'run') this.on.run?.(p, m);
     else if (m.t === 'tow') this.on.tow?.(p, m);
     else if (m.t === 'line') {
@@ -133,6 +138,13 @@ export class Room {
     p.buf.push(this.scratch, now);
   }
 
+  // the newest mud levels a peer sent, if its mud bucket allows (else tick() tries again: never lost, never faster)
+  applyMud(p, now) {
+    if (!p.mudNext || !p.bMud.take(now)) return;
+    p.mud = p.mudNext; p.mudNext = null;
+    this.on.mud?.(p);
+  }
+
   sendState(bytes) { if (!this.left) this.t.sendState(bytes); }
   send(m, id) { if (!this.left) this.t.sendMsg(m, id); }
 
@@ -142,6 +154,7 @@ export class Room {
     for (const p of this.peers.values()) {
       if (now - p.lastSeen > ROOM.SILENT) { this.peerLeave(p.id, 'lost'); continue; }
       if (p.state === 'connecting' && now - p.joinedAt > ROOM.HELLO_WAIT) p.state = 'silent';
+      if (p.mudNext) this.applyMud(p, now);
     }
     if (now - this.lastPing > ROOM.PING_EVERY) {
       this.lastPing = now;

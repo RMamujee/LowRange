@@ -2,7 +2,8 @@
 // with three remote trucks driving circles round it (three in-page bots speaking the loopback
 // transport's wire: hello, then 20 Hz snapshots through the real encoder), then alone again after
 // leaving (teardown check: no remote meshes or sprites left). Alternates rounds to soak up machine noise.
-//   CHROME=<chrome.exe> PORT=<dev server port> GPU=1 [NOVSYNC=1] [MAP=crawl] [SECS=8] [ROUNDS=2] node test/net_perf.mjs
+//   CHROME=<chrome.exe> PORT=<dev server port> GPU=1 [NOVSYNC=1] [MAP=crawl] [SECS=8] [ROUNDS=2] [MUD=1] node test/net_perf.mjs
+// MUD=1: the bots' trucks are muddy (each its own coat copies and uniforms) and send changing mud levels at 2 Hz
 import { chromium } from 'playwright';
 const args = process.env.GPU === '1' ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=angle', '--enable-unsafe-swiftshader'];
 if (process.env.NOVSYNC !== '0') args.push('--disable-gpu-vsync', '--disable-frame-rate-limit');
@@ -24,7 +25,7 @@ const measure = (secs) => page.evaluate((secs) => new Promise((res) => {
 }), secs);
 // start the room and the bots (in the page: BroadcastChannel reaches the game's loopback transport)
 async function startBots() {
-  await page.evaluate(async (botR) => {
+  await page.evaluate(async ([botR, mud]) => {
     window.__botR = botR;
     const s = await window.__net.open();
     document.querySelector('#lrNet [data-act=create]').click();
@@ -41,7 +42,9 @@ async function startBots() {
       b.ch.postMessage({ k: 'hi', from: b.id });
     }
     await new Promise((r) => setTimeout(r, 300));
-    for (const b of bots) b.ch.postMessage(hello(b));
+    for (const b of bots) b.ch.postMessage(mud ? { ...hello(b), d: { ...hello(b).d, mud: { b: 60, w: 90, d: 20 } } } : hello(b));
+    let mudN = 0;
+    const mudIv = mud ? setInterval(() => { mudN++; for (const b of bots) b.ch.postMessage({ k: 'm', from: b.id, d: { t: 'mud', b: 40 + ((mudN * 7 + b.k * 13) % 50), w: 90, d: mudN % 75 } }); }, 500) : 0;
     const t0 = performance.now();
     window.__bots = { stop: null };
     const tick = () => {
@@ -60,9 +63,12 @@ async function startBots() {
       }
     };
     const iv = setInterval(tick, 50);
-    window.__bots.stop = () => { clearInterval(iv); for (const b of bots) { b.ch.postMessage({ k: 'bye', from: b.id }); b.ch.close(); } };
-  }, +(process.env.BOTR || 9));
-  for (let i = 0; i < 60; i++) { const n = await page.evaluate(() => [...window.__net.session.debug().remotes.values()].filter((R) => R.shown).length); if (n === 3) return true; await new Promise((r) => setTimeout(r, 250)); }
+    window.__bots.stop = () => { clearInterval(iv); clearInterval(mudIv); for (const b of bots) { b.ch.postMessage({ k: 'bye', from: b.id }); b.ch.close(); } };
+  }, [+(process.env.BOTR || 9), process.env.MUD === '1']);
+  for (let i = 0; i < 60; i++) {
+    const n = await page.evaluate((mud) => [...window.__net.session.debug().remotes.values()].filter((R) => R.shown && (!mud || R.view?.mudOwn.length)).length, process.env.MUD === '1');
+    if (n === 3) return true; await new Promise((r) => setTimeout(r, 250));
+  }
   return false;
 }
 async function stopBots() {
