@@ -94,23 +94,17 @@ export class NetUi {
   // rebuild the panel from the session's state (called on changes and every second while open)
   render() {
     if (!this.isOpen) return;
-    const s = this.h.state(), b = this.box;
-    const focusAct = document.activeElement?.dataset?.act, focusIn = document.activeElement?.dataset?.input;
-    const caret = document.activeElement?.selectionStart;
-    b.replaceChildren();
-    b.appendChild(el('h2', '', 'Multiplayer'));
-    b.appendChild(el('p', 'soft', 'Peer to peer: players in a room can see each other\'s IP addresses.'));
-    // name
-    const nameRow = el('div', 'row');
-    nameRow.appendChild(el('span', '', 'Your name'));
-    const name = el('input'); name.type = 'text'; name.maxLength = 16; name.value = this.nameDraft ?? s.name; name.dataset.input = 'name'; name.dataset.enter = 'name';
-    name.setAttribute('aria-label', 'Your name'); name.autocomplete = 'off'; name.spellcheck = false;
-    name.addEventListener('input', () => { this.nameDraft = name.value; });
-    const saveName = () => { const v = name.value; this.nameDraft = null; this.h.setName(v); };
-    name.addEventListener('change', saveName);
-    nameRow.appendChild(name);
-    const save = btn('Save', saveName); save.dataset.act = 'name'; nameRow.appendChild(save);
-    b.appendChild(nameRow);
+    const s = this.h.state();
+    if (!this.top) this.build(s);
+    // the two text fields are never rebuilt (a rebuild every second under the caret made typing jumpy and could save a
+    // half-typed or empty name); only the parts around them are
+    const focusAct = document.activeElement?.dataset?.act;
+    if (document.activeElement !== this.nameIn && this.nameDraft == null && this.nameIn.value !== s.name) this.nameIn.value = s.name;
+    if (this.codeDraft != null) { this.codeIn.value = this.codeDraft; this.codeDraft = null; } // an invite link's code
+    this.codeRow.style.display = s.code ? 'none' : '';
+    this.joinBtn.disabled = s.busy;
+    this.mid.replaceChildren(); this.rest.replaceChildren();
+    let b = this.mid;
     const status = el('p', 'status' + (s.error ? ' bad' : ''), s.error || s.status || '');
     status.setAttribute('aria-live', 'polite');
     b.appendChild(status);
@@ -124,15 +118,8 @@ export class NetUi {
       const r1 = el('div', 'row');
       const cr = btn('Create room', () => this.h.create(), s.offer ? '' : 'primary'); cr.dataset.act = 'create'; cr.disabled = s.busy; r1.appendChild(cr);
       b.appendChild(r1);
-      const r2 = el('div', 'row');
-      r2.appendChild(el('span', '', 'Room code'));
-      const code = el('input'); code.type = 'text'; code.maxLength = 8; code.placeholder = 'ABC234'; code.dataset.input = 'code'; code.dataset.enter = 'join';
-      code.setAttribute('aria-label', 'Room code'); code.autocomplete = 'off'; code.spellcheck = false; code.value = this.codeDraft ?? '';
-      code.addEventListener('input', () => { this.codeDraft = code.value; });
-      r2.appendChild(code);
-      const jn = btn('Join', () => this.h.join(code.value)); jn.dataset.act = 'join'; jn.disabled = s.busy; r2.appendChild(jn);
-      b.appendChild(r2);
     } else {
+      b = this.rest;
       const r = el('div', 'row');
       r.appendChild(el('span', '', 'Room'));
       r.appendChild(el('span', 'code grow', s.code));
@@ -163,14 +150,41 @@ export class NetUi {
       const lv = btn('Leave room', () => this.h.leave()); lv.dataset.act = 'leave'; r3.appendChild(lv);
       b.appendChild(r3);
     }
+    b = this.rest;
     b.appendChild(el('p', 'soft', 'Driving: K picks another player\'s truck as a winch anchor too; they press Enter to accept, L to let go.'));
     const foot = el('div', 'foot');
     foot.appendChild(el('span', '', 'Esc to close'));
     const cl = btn('Close', () => this.close()); cl.dataset.act = 'close'; foot.appendChild(cl);
     b.appendChild(foot);
-    // keep focus (and the caret) where it was across a re-render
-    const f = focusIn ? b.querySelector(`[data-input="${focusIn}"]`) : focusAct ? b.querySelector(`[data-act="${focusAct}"]`) : null;
-    if (f) { f.focus({ preventScroll: true }); if (focusIn && caret != null) try { f.setSelectionRange(caret, caret); } catch { /* not a text field */ } }
+    // keep focus on the button it was on across a re-render (the text fields are never rebuilt, so they keep theirs)
+    if (focusAct && !this.box.contains(document.activeElement)) this.box.querySelector(`[data-act="${focusAct}"]`)?.focus({ preventScroll: true });
+  }
+
+  // the parts of the panel that are built once: the heading, the name row and the room-code row
+  build(s) {
+    this.top = el('div'); this.mid = el('div'); this.codeRow = el('div', 'row'); this.rest = el('div');
+    this.top.appendChild(el('h2', '', 'Multiplayer'));
+    this.top.appendChild(el('p', 'soft', 'Peer to peer: players in a room can see each other\'s IP addresses.'));
+    const nameRow = el('div', 'row');
+    nameRow.appendChild(el('span', '', 'Your name'));
+    const name = el('input'); name.type = 'text'; name.maxLength = 16; name.value = s.name; name.dataset.input = 'name'; name.dataset.enter = 'name';
+    name.setAttribute('aria-label', 'Your name'); name.autocomplete = 'off'; name.spellcheck = false;
+    name.addEventListener('input', () => { this.nameDraft = name.value; });
+    name.addEventListener('focus', () => name.select()); // typing replaces the old name instead of adding to it
+    // an empty field keeps the name you had (it used to turn into "Driver")
+    const saveName = () => { const v = name.value.trim(); this.nameDraft = null; if (v) this.h.setName(v); name.value = this.h.state().name; };
+    name.addEventListener('change', saveName);
+    nameRow.appendChild(name);
+    const save = btn('Save', saveName); save.dataset.act = 'name'; nameRow.appendChild(save);
+    this.top.appendChild(nameRow);
+    this.nameIn = name;
+    this.codeRow.appendChild(el('span', '', 'Room code'));
+    const code = el('input'); code.type = 'text'; code.maxLength = 8; code.placeholder = 'ABC234'; code.dataset.input = 'code'; code.dataset.enter = 'join';
+    code.setAttribute('aria-label', 'Room code'); code.autocomplete = 'off'; code.spellcheck = false;
+    this.codeRow.appendChild(code);
+    this.codeIn = code;
+    this.joinBtn = btn('Join', () => this.h.join(code.value)); this.joinBtn.dataset.act = 'join'; this.codeRow.appendChild(this.joinBtn);
+    this.box.replaceChildren(this.top, this.mid, this.codeRow, this.rest);
   }
 
   dispose() {
