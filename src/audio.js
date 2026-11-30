@@ -38,6 +38,7 @@ const PROFILES = {
     strengths: [1, 0.74, 0.94, 0.7, 0.98, 0.78, 0.9, 0.72], offsets: [0, 0.06, -0.03, 0.08, 0.01, 0.05, -0.02, 0.07],
     knock: 0.55, rasp: 0.08, exhaust: [88, 0.9, 7], block: [210, 1.0, 3], intake: [400, 1.0, 3],
     lp: [280, 820], sub: 1.0, sat: 1.3, level: 1.0,
+    hold: 1500, rise: 1, // the 1500 rpm rumble is kept up to redline (see holdMap)
   },
   // petrol V6 (Pickup): throaty, smoother than the diesel, rasp under load
   v6: {
@@ -45,6 +46,7 @@ const PROFILES = {
     strengths: [1, 0.84, 0.95, 0.8, 0.9, 0.86], offsets: [0, 0.04, -0.02, 0.05, 0.01, 0.03],
     knock: 0, rasp: 0.3, exhaust: [105, 0.9, 6.5], block: [270, 1.0, 3], intake: [620, 1.1, 4],
     lp: [340, 1400], sub: 0.8, sat: 1.5, level: 0.95,
+    hold: 1500, rise: 1,
   },
   // flat four with unequal-length headers (Rally Sedan): pulses bunched in pairs = the burble
   boxer: {
@@ -102,7 +104,28 @@ function profileFor(engine) {
     P.offsets = Array.from({ length: e.cyl }, (_, i) => base.offsets[i % base.offsets.length]);
   }
   if (typeof e.diesel === 'boolean') P.diesel = e.diesel;
+  if (Number.isFinite(e.soundRise)) P.rise = e.soundRise; // listening tests: semitones of rise above the hold
   return { P, idle: e.idle || 750, redline: e.redline || 6000 };
+}
+
+// Rumble hold (profiles with `hold`): up to `hold` rpm the voice follows the real rpm, exactly as
+// before. Above it every rpm-driven timbre setting (low-pass, saturation, intake, clatter, sub)
+// is held where it is at `hold` rpm (load still moves them as ever), so the deep hold-rpm
+// rumble is what you hear up to redline and the higher, thinner redline timbre never arrives.
+// Two cues still rise with the revs: the pitch, by `rise` semitones in all from `hold` to
+// redline, and the level, by 1 dB per semitone of rise, spread evenly over the upper range (it
+// never gets quieter). The low-pass comes down by the pitch ratio, so the rising note does not get
+// brighter; the small speed wander still fades with the real rpm, as before. In log rpm
+// (u = ln(rpm / hold), U at redline) the pitch leaves the hold with slope 1 (no corner), bends
+// over within k (at most 3% of rpm) and then climbs at a steady slope s to land exactly `rise`
+// semitones up at redline. rise 0 = the hold sound unchanged at every rpm above it
+// (the one constant to tune per profile; spec.engine.soundRise overrides it). Audio only: the
+// engine, tacho and HUD never see it.
+function holdMap(P, idle, redline) {
+  if (!P.hold || idle >= P.hold || redline <= P.hold * 1.05) return null;
+  const U = Math.log(redline / P.hold), V = Math.max(0, P.rise || 0) * Math.LN2 / 12;
+  const k = Math.min(0.03, V * 0.25), e = k ? k * (1 - Math.exp(-U / k)) : 0;
+  return { from: P.hold, U, k, s: k ? Math.max(0, (V - e) / (U - e)) : 0, lvl: Math.pow(10, Math.max(0, P.rise || 0) / 20) };
 }
 
 // Build the DRIVE / COAST / CLATTER loops for one engine at its idle rpm.
@@ -361,7 +384,9 @@ export class EngineAudio {
     const ctx = this.ctx, t = ctx.currentTime;
     const prof = profileFor(engine);
     const key = prof.P.key + ':' + prof.P.cyl + ':' + prof.idle + ':' + prof.redline + ':' + prof.P.diesel;
-    if (this.voice && this.voice.key === key) return;
+    const H = holdMap(prof.P, prof.idle, prof.redline);
+    const vkey = H ? key + ':' + prof.P.hold + ':' + prof.P.rise : key;
+    if (this.voice && this.voice.key === vkey) return;
     if (!this.cache.has(key)) this.cache.set(key, buildEngine(ctx, engine));
     const L = this.cache.get(key);
     // fixed resonances for this rig
@@ -384,7 +409,7 @@ export class EngineAudio {
     gains[0].connect(out); gains[1].connect(out); out.connect(this.engIn);
     gains[2].connect(this.clatIn);
     for (const s of srcs) s.start(t);
-    this.voice = { key, L, srcs, gains, out };
+    this.voice = { key: vkey, L, H, srcs, gains, out };
   }
 
   // state: see audioStateFrom(); the old positional form update(rpm, throttle, running, wheelSpin) still works
@@ -399,7 +424,15 @@ export class EngineAudio {
 
     // ---------- engine ----------
     const on = s.running && s.rpm > 100 ? 1 : 0;
-    const rpm = Math.max(60, s.rpm || 0);
+    let rpm = Math.max(60, s.rpm || 0), pr = rpm, up = 1;
+    const rw = clamp((rpm - L.idle) / (L.redline - L.idle)); // real-rpm share, for the speed wander
+    const H = v.H;
+    if (H && rpm > H.from) { // rumble hold (holdMap): timbre stays at the hold, pitch and level rise a little
+      const u = Math.log(rpm / H.from);
+      pr = H.from * Math.exp(H.k ? H.s * u + (1 - H.s) * H.k * (1 - Math.exp(-u / H.k)) : 0);
+      up = 1 + (H.lvl - 1) * Math.min(1, u / H.U);
+      rpm = H.from;
+    }
     const rn = clamp((rpm - L.idle) / (L.redline - L.idle));
     const thr = clamp(s.throttle || 0), load = clamp(s.load ?? thr);
     const target = clamp(Math.max(load, thr * 0.5));
@@ -407,13 +440,13 @@ export class EngineAudio {
     const x = this._x;
     const crawl = s.range === 'low' && (s.kmh ?? 0) < 10;
     this._wander = 0.92 * this._wander + 0.08 * (this._rnd() * 2 - 1);
-    const rate = (rpm / L.idle) * (1 + 0.012 * this._wander * (1 - rn));
+    const rate = (pr / L.idle) * (1 + 0.012 * this._wander * (1 - rw));
     for (const src of v.srcs) src.playbackRate.setTargetAtTime(rate, t, 0.03);
     const k = 0.06;
     v.gains[0].gain.setTargetAtTime(on * (0.2 + 0.8 * x), t, k);
     v.gains[1].gain.setTargetAtTime(on * (0.08 + 0.62 * (1 - x)), t, k);
     const open = clamp(0.1 * rn + x * (0.2 + 0.65 * rn) * (crawl ? 0.45 : 1));
-    this.engLP.frequency.setTargetAtTime(P.lp[0] * Math.pow(P.lp[1] / P.lp[0], open), t, 0.08);
+    this.engLP.frequency.setTargetAtTime(P.lp[0] * Math.pow(P.lp[1] / P.lp[0], open) * (rpm / pr), t, 0.08); // above a rumble hold: down by the pitch rise
     const drv = P.sat * x * (1 - 0.5 * rn);           // growl is a low-rpm, high-load thing
     this.pre.gain.setTargetAtTime(0.75 + drv, t, k);
     this.intake.gain.setTargetAtTime(P.intake[2] * x * (crawl ? 0.5 : 1), t, 0.1);
@@ -421,7 +454,7 @@ export class EngineAudio {
     v.gains[2].gain.setTargetAtTime(on, t, k);
     this.clatG.gain.setTargetAtTime(on * clat, t, k);
     this.subG.gain.setTargetAtTime(on * P.sub * (1 - rn) * (1 - rn) * (0.8 + 0.4 * x) * 1.6, t, 0.1);
-    const lvl = on * P.level * 0.21 * (0.5 + 0.5 * x) * (0.9 + 0.25 * rn) / (0.75 + drv * 0.55);
+    const lvl = on * up * P.level * 0.21 * (0.5 + 0.5 * x) * (0.9 + 0.25 * rn) / (0.75 + drv * 0.55);
     this.engOut.gain.setTargetAtTime(lvl, t, 0.1);
 
     // ---------- tyres and ground ----------

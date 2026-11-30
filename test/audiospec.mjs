@@ -47,6 +47,7 @@ await page.goto('http://audio.test/');
 
 const res = await page.evaluate(async ({ srcs, RIGS, WAV }) => {
   const SR = 44100;
+  const HOLD_BANDS = [[20, 60], [60, 120], [120, 250], [250, 500], [500, 1000], [1000, 2000], [2000, 8000]];
   function fft(re, im) {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
@@ -72,7 +73,7 @@ const res = await page.evaluate(async ({ srcs, RIGS, WAV }) => {
     for (let i = 0; i < N / 2; i++) P[i] /= Math.max(1, nseg);
     return { P, df: sr / N };
   }
-  function stats(x, sr) {
+  function stats(x, sr, fr = null) { // fr: [f0, f1] to find the strongest partial in (the firing note)
     let peak = 0, ss = 0;
     for (const v of x) { peak = Math.max(peak, Math.abs(v)); ss += v * v; }
     const rms = Math.sqrt(ss / x.length);
@@ -106,7 +107,10 @@ const res = await page.evaluate(async ({ srcs, RIGS, WAV }) => {
     const [whine, whineF] = narrow(1000, 20000), [whineMid, whineMidF] = narrow(450, 1000);
     const sorted = peaks.map((i) => [i * df, dB(P[i]) - dB(lowRef)]);
     sorted.sort((a, b) => b[1] - a[1]);
-    return { peak, rms, centroid: num / den, below400: lo / den, above6k: hi6 / den, whine, whineF, whineMid, whineMidF, partials: sorted.slice(0, 5).map(([f, d]) => [Math.round(f), +d.toFixed(1)]) };
+    // band energies (dB, same FFT scale for every render: only differences mean anything)
+    const bands = HOLD_BANDS.map(([a, b]) => { let e = 0; for (let i = Math.ceil(a / df); i < b / df && i < P.length; i++) e += P[i]; return +dB(e).toFixed(2); });
+    let fund = 0; if (fr) { let bv = 0; for (let i = Math.floor(fr[0] / df); i <= Math.ceil(fr[1] / df); i++) if (P[i] > bv) { bv = P[i]; fund = i * df; } }
+    return { peak, rms, centroid: num / den, below400: lo / den, above6k: hi6 / den, whine, whineF, whineMid, whineMidF, partials: sorted.slice(0, 5).map(([f, d]) => [Math.round(f), +d.toFixed(1)]), bands, fund };
   }
 
   const wheels = (mat, kmh, radius, slip = 0.02) => [0, 1, 2, 3].map(() => ({ grounded: true, mat, spin: kmh / 3.6 / radius, slip, load: 5000 }));
@@ -197,6 +201,26 @@ const res = await page.evaluate(async ({ srcs, RIGS, WAV }) => {
     const timed = (a) => { if (a.__timed) return; a.__timed = true; const u = a.update; a.update = function (...x) { const q = performance.now(); u.apply(this, x); ut += performance.now() - q; un++; }; };
     await render('new', rig0, busy, 10, 48000, { at: timed });
     extra.cost = { msPerSec: (performance.now() - t0) / 10, updateMs: ut / Math.max(1, un) }; }
+  // rumble hold (Cruiser, Pickup): at redline the voice keeps its 1500 rpm sound, with a small rise
+  // in pitch and level; 1500 rpm itself (and the Sedan everywhere) renders as before (stored numbers)
+  const hold = {};
+  { const st = (rig, rpm, thr, load) => () => ({ running: true, rpm, throttle: thr, load, gear: 2, range: 'high', kmh: 0, wheels: wheels(1, 0, rig.radius) });
+    for (const rig of RIGS) for (const [ln, thr, load] of [['full', 1, 0.9], ['medium', 0.5, 0.5], ['light', 0.2, 0.15]]) {
+      const f15 = 1500 / 60 * ({ diesel: 8, v6: 6, boxer: 4 }[rig.engine.sound]) / 2;
+      const a = stats((await render('new', rig, st(rig, 1500, thr, load), 3)).x.subarray(SR), SR, [f15 * 0.8, f15 * 1.25]);
+      const b = stats((await render('new', rig, st(rig, rig.engine.redline, thr, load), 3)).x.subarray(SR), SR, [f15 * 0.8, f15 * 1.25]);
+      hold[rig.id + ':' + ln] = { at1500: { bands: a.bands, centroid: a.centroid, rms: a.rms, fund: a.fund }, atMax: { bands: b.bands, centroid: b.centroid, rms: b.rms, peak: b.peak, fund: b.fund } };
+    }
+    // full-throttle sweep idle -> redline (6 s): above 1500 rpm the level never sinks (0.5 s means)
+    for (const rig of RIGS.slice(0, 2)) {
+      const e = rig.engine, sw = (t) => ({ running: true, rpm: t < 1 ? e.idle : Math.min(e.redline, e.idle + (e.redline - e.idle) * (t - 1) / 6), throttle: t < 1 ? 0.04 : 1, load: t < 1 ? 0.05 : 0.85, gear: 2, range: 'high', kmh: 0, wheels: wheels(1, 0, rig.radius) });
+      const { x } = await render('new', rig, sw, 7.5);
+      const fr = []; for (let i = 0; i + 2205 <= x.length; i += 2205) { let q = 0; for (let k = 0; k < 2205; k++) q += x[i + k] ** 2; fr.push(q / 2205); }
+      let runMax = -200, drop = 0, peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+      for (let i = 5; i < fr.length - 5; i++) { const t = i * 0.05; if (t < 1.5 || t > 6.9 || sw(t).rpm < 1500) continue; let q = 0; for (let k = i - 5; k <= i + 5; k++) q += fr[k]; const l = 10 * Math.log10(q / 11); runMax = Math.max(runMax, l); drop = Math.max(drop, runMax - l); }
+      hold[rig.id + ':sweep'] = { drop, peak };
+    } }
+  extra.hold = hold;
   extra.ground = ground; extra.nodesQuiet = quiet.nodes; extra.nodesAfterSwaps = swap.nodes; extra.swapPeak = stats(swap.x, SR).peak;
   // previews: idle, crawl under load, rev sweep (22 kHz mono), as 16-bit PCM arrays
   const wav = {};
@@ -263,6 +287,34 @@ for (const rig of RIGS) {
   const x = res.extra[rig.id];
   check(x.rmsByThrottle[0] < x.rmsByThrottle[1] && x.rmsByThrottle[1] < x.rmsByThrottle[2], `${rig.id} level rises with throttle: rms ${x.rmsByThrottle.map((v) => v.toFixed(3)).join(' < ')}`);
   check(x.mutedPeak < 1e-4, `${rig.id} silent when muted: peak ${x.mutedPeak.toExponential(1)}`);
+}
+// rumble hold: today's 1500 rpm sound is kept up to redline on the Cruiser and the Pickup
+{
+  const H = res.extra.hold, REF_FILE = new URL('./lib/audio_hold_ref.json', import.meta.url);
+  const BN = ['20-60', '60-120', '120-250', '250-500', '500-1k', '1-2k', '2-8k'];
+  console.log('\nrumble hold: redline vs 1500 rpm (new voice), per rig and load: band deltas dB ' + BN.join(' ') + ' | centroid | fundamental | rms');
+  for (const [k, h] of Object.entries(H)) {
+    if (!h.at1500) continue;
+    const d = h.atMax.bands.map((v, i) => (v - h.at1500.bands[i]).toFixed(1).padStart(5)).join(' ');
+    console.log(`  ${k.padEnd(12)} | ${d} | ${h.at1500.centroid.toFixed(0)} -> ${h.atMax.centroid.toFixed(0)} Hz | ${h.at1500.fund.toFixed(1)} -> ${h.atMax.fund.toFixed(1)} Hz | ${(20 * Math.log10(h.atMax.rms / h.at1500.rms)).toFixed(2)} dB`);
+  }
+  for (const id of ['lc70', 'taco']) for (const ln of ['full', 'medium', 'light']) {
+    const h = H[id + ':' + ln], a = h.at1500, b = h.atMax, top = Math.max(...a.bands);
+    // bands that carry the sound (within 25 dB of the strongest) stay within 2.5 dB; nothing gets brighter above 1 kHz
+    const worst = Math.max(...a.bands.map((v, i) => (v > top - 25 ? Math.abs(b.bands[i] - v) : 0)));
+    const hiUp = Math.max(b.bands[5] - a.bands[5], b.bands[6] - a.bands[6]);
+    const cen = b.centroid / a.centroid - 1, f = b.fund / a.fund - 1, lv = 20 * Math.log10(b.rms / a.rms);
+    check(worst <= 2.5 && hiUp <= 1 && cen >= -0.02 && cen <= 0.1 && f >= 0 && f <= 0.1 && lv >= 0 && lv <= 2 && b.peak <= LIM.peak,
+      `${id} ${ln}: redline keeps the 1500 rpm rumble (main bands within ${worst.toFixed(1)} dB <= 2.5, above 1 kHz ${hiUp >= 0 ? '+' : ''}${hiUp.toFixed(1)} dB <= +1, centroid ${(cen * 100).toFixed(1)}% <= 10%, pitch +${(f * 100).toFixed(1)}% <= 10%, level +${lv.toFixed(2)} dB in 0..2, peak ${b.peak.toFixed(2)})`);
+  }
+  for (const id of ['lc70', 'taco']) { const s = H[id + ':sweep']; check(s.drop <= 1 && s.peak <= LIM.peak, `${id} full-throttle sweep: level never sinks above 1500 rpm (worst dip ${s.drop.toFixed(2)} dB <= 1), peak ${s.peak.toFixed(2)}`); }
+  // stored numbers (the voice before the hold, which renders identically here): 1500 rpm on every rig, and the Sedan at redline
+  const now = {}; for (const id of ['lc70', 'taco', 'wrx']) for (const ln of ['full', 'light']) { now[`${id}:${ln}:1500`] = H[`${id}:${ln}`].at1500.bands; if (id === 'wrx') now[`wrx:${ln}:max`] = H[`wrx:${ln}`].atMax.bands; }
+  if (process.env.AUDIO_REF === 'write') { fs.writeFileSync(REF_FILE, JSON.stringify(now, null, 1) + '\n'); console.log('wrote', REF_FILE.pathname); }
+  else {
+    const ref = JSON.parse(fs.readFileSync(REF_FILE, 'utf8'));
+    for (const [k, v] of Object.entries(ref)) { const dv = Math.max(...v.map((x, i) => Math.abs(x - now[k][i]))); check(dv <= 0.1, `unchanged: ${k} bands within ${dv.toFixed(3)} dB of the stored reference`); }
+  }
 }
 const G = res.extra.ground;
 console.log('\nground (engine off): surface | rms | centroid Hz | energy <400 Hz | >6 kHz');
