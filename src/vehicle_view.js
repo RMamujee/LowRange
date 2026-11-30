@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { vehicleNode } from './art/assets.js';
+import { VEHICLES } from './specs.js';
 import { BodyDamage } from './damage/body_view.js';
 import { RearLamps } from './art/lamps.js'; // [lamps]
 
@@ -456,6 +457,7 @@ function useVehicleAsset(view, spec) {
     o.userData.dentable = true;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.name === 'TailLight') view.tailMats.push(m);
   });
+  if (spec.build?.paint != null) paintAssetBody(body, spec.id, VEHICLES.find((v) => v.id === spec.id)?.color ?? spec.color, spec.build.paint); // garage paint (spec.color is the procedural body's)
   view.body.add(body);
   const wheel = vehicleNode(spec.id, 'Wheel');
   if (wheel) {
@@ -477,6 +479,9 @@ function useVehicleAsset(view, spec) {
   view.assetAxles = ['AxleFront', 'AxleRear'].map((n) => vehicleNode(spec.id, n));
   view.assetHub = vehicleNode(spec.id, 'Hub');
 }
+
+// 0xRRGGBB -> [r, g, b] 0..255 as written (sRGB, like a texture's bytes; THREE.Color would hold linear values)
+const srgbBytes = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
 
 // Garage rim colour on a glTF wheel (one textured mesh). Its rim faces move into a child mesh
 // whose texture is the wheel texture recoloured to `color`, keeping the light/dark detail; the
@@ -514,10 +519,10 @@ function tintWheelRim(wheel, color, R) {
     }
     if (!rim.length) continue;
     lref = Math.max(0.04, lref / (rim.length / 3));
-    const c = new THREE.Color(color); // sRGB components, like the texture bytes
+    const c = srgbBytes(color); // like the texture bytes (a THREE.Color holds linear values)
     for (let o = 0; o < px.length; o += 4) {
       const k = THREE.MathUtils.clamp((0.3 * px[o] + 0.59 * px[o + 1] + 0.11 * px[o + 2]) / 255 / lref, 0.45, 1.4);
-      px[o] = Math.min(255, c.r * 255 * k); px[o + 1] = Math.min(255, c.g * 255 * k); px[o + 2] = Math.min(255, c.b * 255 * k);
+      px[o] = Math.min(255, c[0] * k); px[o + 1] = Math.min(255, c[1] * k); px[o + 2] = Math.min(255, c[2] * k);
     }
     cx.putImageData(data, 0, 0);
     const map = new THREE.CanvasTexture(cv);
@@ -530,6 +535,100 @@ function tintWheelRim(wheel, color, R) {
     rm.name = 'WheelRim'; rm.castShadow = rm.receiveShadow = true;
     mesh.add(rm);
   }
+}
+
+// Garage paint on a glTF body. The procedural body takes spec.color in its paint material, but a
+// glTF body is textured: its paint material (named *paint*) samples a hand-pixelled texture that
+// also holds trim, grille, decal, lamp and window texels (one texture for every material on the
+// wrx). So the paint material gets its own copy of the texture in which only the texels of the
+// body colour are moved to `color`, keeping each texel's light / dark step; everything else stays as
+// modelled. The body colour is read from the model itself: of the texel colours under the paint
+// material's faces, the one covering the most surface among those near the rig's stock colour
+// (specs.js `color`, which the textures were painted to match only roughly); a texel is body colour
+// when it has that hue (within PAINT_HUE) and about its saturation, in any shade (a near-grey
+// paint: near-greys of about its lightness); it is moved to the new colour scaled by how light it
+// is against the body texels' mean. One recoloured material per rig, material and colour, shared by
+// every view of that rig (as the glTF materials themselves are), so respawns and the garage preview
+// cost nothing more (at most 14 paints x 3 rigs of 256 px textures, kept for the session).
+const PAINTED = new Map(); // `${id}|${material uuid}|${color}` -> material
+const PAINT_HUE = 0.045; // of a turn (16 degrees)
+function paintAssetBody(body, id, stock, color) {
+  if (typeof document === 'undefined') return;
+  const lum = (r, g, b) => 0.3 * r + 0.59 * g + 0.11 * b;
+  const C = srgbBytes(color), S = srgbBytes(stock), sl = Math.max(1, lum(S[0], S[1], S[2])); // like the texture bytes
+  const off = (r, g, b) => { const l = Math.max(1, lum(r, g, b)); return Math.max(Math.abs(r / l - S[0] / sl), Math.abs(g / l - S[1] / sl), Math.abs(b / l - S[2] / sl)) + Math.abs(Math.log(l / sl)) * 0.25; }; // 0: the stock colour
+  const meshes = [];
+  body.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const isPaint = (m) => m && /paint/i.test(m.name || '') && m.map?.image;
+  const recolour = (m) => {
+    const key = `${id}|${m.uuid}|${color}`;
+    let out = PAINTED.get(key);
+    if (out) return out;
+    const img = m.map.image, cv = document.createElement('canvas');
+    cv.width = img.width; cv.height = img.height;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(img, 0, 0);
+    const data = cx.getImageData(0, 0, cv.width, cv.height), px = data.data;
+    // how much surface of this material's faces each texel colour covers
+    const area = new Map(), A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3();
+    for (const o of meshes) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material], g = o.geometry;
+      const pos = g.attributes.position, uv = g.attributes.uv, idx = g.index;
+      if (!uv) continue;
+      const groups = Array.isArray(o.material) && g.groups.length ? g.groups : [{ start: 0, count: idx ? idx.count : pos.count, materialIndex: 0 }];
+      for (const gr of groups) {
+        if (mats[gr.materialIndex ?? 0] !== m) continue;
+        for (let t = gr.start; t + 2 < gr.start + gr.count; t += 3) {
+          const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+          A.fromBufferAttribute(pos, i0); B.fromBufferAttribute(pos, i1).sub(A); Cc.fromBufferAttribute(pos, i2).sub(A);
+          const ar = B.cross(Cc).length();
+          const u = (uv.getX(i0) + uv.getX(i1) + uv.getX(i2)) / 3, v = (uv.getY(i0) + uv.getY(i1) + uv.getY(i2)) / 3;
+          const tx = THREE.MathUtils.clamp(Math.floor((u - Math.floor(u)) * cv.width), 0, cv.width - 1);
+          const vv = v - Math.floor(v), ty = THREE.MathUtils.clamp(Math.floor((m.map.flipY ? 1 - vv : vv) * cv.height), 0, cv.height - 1);
+          const o4 = (ty * cv.width + tx) * 4, k = (px[o4] << 16) | (px[o4 + 1] << 8) | px[o4 + 2];
+          area.set(k, (area.get(k) || 0) + ar);
+        }
+      }
+    }
+    // the most surface among colours near the stock one; failing that, the nearest
+    let ref = -1, best = 0, near = -1, nd = Infinity;
+    for (const [k, a] of area) {
+      const d = off((k >> 16) & 255, (k >> 8) & 255, k & 255);
+      if (d < 0.3 && a > best) { best = a; ref = k; }
+      if (d < nd) { nd = d; near = k; }
+    }
+    if (ref < 0) ref = near;
+    if (ref < 0) return m;
+    // body colour texels: the same hue, about as saturated, any shade (the texture's ramp of that colour);
+    // for a near-grey paint (the cream lc70), the near-greys of about that lightness
+    const R = new THREE.Color(), hR = { h: 0, s: 0, l: 0 }, hT = { h: 0, s: 0, l: 0 };
+    R.setRGB(((ref >> 16) & 255) / 255, ((ref >> 8) & 255) / 255, (ref & 255) / 255).getHSL(hR);
+    const isBody = (r, g, b) => {
+      R.setRGB(r / 255, g / 255, b / 255).getHSL(hT);
+      const dh = Math.min(Math.abs(hT.h - hR.h), 1 - Math.abs(hT.h - hR.h));
+      if (hR.s >= 0.15) return dh <= PAINT_HUE && hT.s >= hR.s * 0.5 && hT.l >= 0.08 && hT.l <= 0.97;
+      return hT.s <= hR.s + 0.12 && (hT.s < 0.06 || dh <= 2 * PAINT_HUE) && Math.abs(hT.l - hR.l) <= 0.2;
+    };
+    // their mean luminance over the surface: each texel keeps its step from it
+    let la = 0, aa = 0;
+    for (const [k, a] of area) { const r = (k >> 16) & 255, g = (k >> 8) & 255, b = k & 255; if (isBody(r, g, b)) { la += lum(r, g, b) * a; aa += a; } }
+    const fl = Math.max(1, aa ? la / aa : lum((ref >> 16) & 255, (ref >> 8) & 255, ref & 255));
+    for (let o = 0; o < px.length; o += 4) {
+      const r = px[o], g = px[o + 1], b = px[o + 2];
+      if (!isBody(r, g, b)) continue;
+      const k = THREE.MathUtils.clamp(lum(r, g, b) / fl, 0.4, 1.6);
+      px[o] = Math.min(255, C[0] * k); px[o + 1] = Math.min(255, C[1] * k); px[o + 2] = Math.min(255, C[2] * k);
+    }
+    cx.putImageData(data, 0, 0);
+    const map = new THREE.CanvasTexture(cv);
+    for (const k of ['flipY', 'colorSpace', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'channel']) map[k] = m.map[k];
+    out = m.clone();
+    out.map = map; out.name = m.name; out.userData = { ...m.userData, paint: color };
+    PAINTED.set(key, out);
+    return out;
+  };
+  const swap = (m) => (isPaint(m) ? recolour(m) : m);
+  for (const o of meshes) o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
 }
 
 const RIM = { taco: 0x8f7550, lc70: 0x6a6e74, wrx: 0xc9a43a, buggy: 0x3c3e42, truck: 0x6d6d4a };
