@@ -32,7 +32,22 @@ export const TOON = {
   // and flowers, which are not marked, stay the most saturated things on screen.
   uWorldGrade: { value: new THREE.Vector2(0.96, 0.98) }, // saturation, value
   uTexCalm: { value: new THREE.Vector2(0.12, 0.3) },      // world prop texture contrast cut: near, extra far
+  // [daynight] time of day (src/daynight/sky.js writes these through setToonLook; the garage preview
+  // and anything rendered without a look get the day values, resetToonLook): world emissive scale,
+  // and LAMPS shader lamps (the local truck's headlights and reverse lamps) in view space: position,
+  // direction, and (intensity, cos outer, cos inner, range m). A lamp at intensity 0 costs a few
+  // instructions and changes no program, so switching lamps never recompiles anything.
+  uWorldGlow: { value: 1 },
+  uLampPos: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+  uLampDir: { value: [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1)] },
+  uLampI: { value: [new THREE.Vector4(0, 0.5, 0.9, 1), new THREE.Vector4(0, 0.5, 0.9, 1), new THREE.Vector4(0, 0.5, 0.9, 1)] },
+  uLampTint: { value: col(0xfff0d6) },
 };
+// [daynight] multiplier on the unlit particle colours (src/fx/tyre_fx.js: dust, mud, spray), 1 by day
+export const DUST_KEY = { value: new THREE.Color(1, 1, 1) };
+export const LAMPS = 3; // shader lamp slots (TOON.uLampPos / uLampDir / uLampI; the GLSL loop below)
+// the day values of the band multipliers (a look scales these)
+const BASE = { shade: TOON.uToonShade.value.clone(), lit: TOON.uToonLit.value.clone(), hi: TOON.uToonHi.value.clone() };
 
 const FRAG = /* glsl */ `
 #ifndef TOON_OFF
@@ -52,6 +67,30 @@ const FRAG = /* glsl */ `
     vec3 k = lit < 0.16 ? shade : lit < 0.42 ? mix(shade, uToonLit, 0.55) : uToonLit;
   #else
     vec3 k = lit < uToonBands.x ? shade : lit < uToonBands.y ? uToonLit : uToonHi;
+  #endif
+  // [daynight] shader lamps (headlights, reverse lamps): a cone with a range, stepped into toon
+  // levels. A lamp lifts a surface to at least its own level and never darkens it, so by day it
+  // only shows in shade, and at night it is the light you drive by.
+  {
+    vec3 vp = -vViewPosition;
+    float s = 0.0;
+    for (int i = 0; i < 3; i++) {
+      vec4 li = uLampI[i];
+      if (li.x <= 0.0) continue;
+      vec3 L = uLampPos[i] - vp;
+      float d = length(L);
+      L /= max(d, 1e-4);
+      float cone = smoothstep(li.y, li.z, dot(-L, uLampDir[i]));
+      float att = clamp(1.0 - d / li.w, 0.0, 1.0);
+      float nl = dot(normal, L);
+      float face = nl > 0.0 ? 0.55 + 0.45 * min(nl * 4.0, 1.0) : 0.0;
+      s += li.x * cone * att * att * face;
+    }
+    float q = s > 1.0 ? 1.0 : s > 0.55 ? 0.74 : s > 0.25 ? 0.48 : s > 0.08 ? 0.24 : 0.0;
+    k = max(k, uLampTint * q);
+  }
+  #if defined(TOON_WORLD) || defined(TOON_GLOW_DIM)
+    totalEmissiveRadiance *= uWorldGlow; // (TOON_GLOW_DIM: world self-light outside the world grade, sign faces)
   #endif
   outgoingLight = diffuseColor.rgb * k + totalEmissiveRadiance;
 }
@@ -106,7 +145,7 @@ export function toonPatch(shader, material) {
     }
   }
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 uSunRad, uToonShade, uToonLit, uToonHi;\nuniform float uToonUnder, uOutlineId, uFogMax, uFogDesat;\nuniform vec2 uToonBands, uWorldGrade, uTexCalm;')
+    .replace('#include <common>', '#include <common>\nuniform vec3 uSunRad, uToonShade, uToonLit, uToonHi, uLampTint;\nuniform float uToonUnder, uOutlineId, uFogMax, uFogDesat, uWorldGlow;\nuniform vec2 uToonBands, uWorldGrade, uTexCalm;\nuniform vec3 uLampPos[3], uLampDir[3];\nuniform vec4 uLampI[3];')
     .replace('#include <opaque_fragment>', FRAG)
     .replace('#include <fog_fragment>', FOG_FRAG);
 }
@@ -206,6 +245,36 @@ export function markWorld(root, keep = /flower/i) {
       if (m.isMeshStandardMaterial && !m.userData.world && m.userData.world !== false) { m.userData.world = true; m.needsUpdate = true; }
     }
   });
+}
+
+// [daynight] A time-of-day look (src/daynight/clock.js sample): the band multipliers scaled by the
+// key colour, the shade band pulled towards the lit one as the contrast drops, world emissive scaled.
+// lamps: null or a list of { pos, dir (THREE.Vector3, view space), i, cosOuter, cosInner, range }.
+// The key is read as an sRGB (what you see) multiplier: 0.5 shows half as bright, so it is taken to
+// linear here (the band multipliers are linear).
+const _k = [1, 1, 1];
+export function setToonLook(look, lamps = null) {
+  const c = look.contrast, S = BASE.shade, L = BASE.lit, Hh = BASE.hi, k = _k;
+  for (let i = 0; i < 3; i++) k[i] = Math.pow(look.key[i], 2.2);
+  TOON.uToonLit.value.setRGB(L.r * k[0], L.g * k[1], L.b * k[2]);
+  TOON.uToonHi.value.setRGB(Hh.r * k[0], Hh.g * k[1], Hh.b * k[2]);
+  TOON.uToonShade.value.setRGB((L.r + (S.r - L.r) * c) * k[0], (L.g + (S.g - L.g) * c) * k[1], (L.b + (S.b - L.b) * c) * k[2]);
+  TOON.uWorldGlow.value = Math.pow(look.glow, 2.2);
+  setToonLamps(lamps);
+}
+export function setToonLamps(lamps) {
+  const P = TOON.uLampPos.value, D = TOON.uLampDir.value, I = TOON.uLampI.value;
+  for (let i = 0; i < LAMPS; i++) {
+    const l = lamps && lamps[i];
+    if (!l || !(l.i > 0)) { I[i].x = 0; continue; }
+    P[i].copy(l.pos); D[i].copy(l.dir); I[i].set(l.i, l.cosOuter, l.cosInner, l.range);
+  }
+}
+// the day look and no lamps (the garage preview, anything rendered without a time of day)
+export function resetToonLook() {
+  TOON.uToonShade.value.copy(BASE.shade); TOON.uToonLit.value.copy(BASE.lit); TOON.uToonHi.value.copy(BASE.hi);
+  TOON.uWorldGlow.value = 1;
+  for (const v of TOON.uLampI.value) v.x = 0;
 }
 
 // Call before rendering a scene lit by `sun` (a DirectionalLight).
