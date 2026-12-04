@@ -15,6 +15,7 @@ export const WINCH_CONTROLS = [
   ['K', 'winch: tap picks the anchor, hold hooks up'],
   ['U / O', 'winch in / pay out (hold)'],
   ['L', 'unhook and stow the winch line'],
+  [';', 'winch: front / rear (rear picks anchors behind; with the line stowed)'],
 ];
 
 // opts: { RAPIER, world, terrain, scene, rocks, trees, props (PropPhysics items), heightAt, noOutline,
@@ -25,13 +26,15 @@ export function setupWinch(o) {
   const ctl = new WinchController({ R: o.RAPIER, world: o.world, terrain: o.terrain, anchors, toast: (m, s) => o.toast(m, s) });
   const view = new WinchView(o.scene, { posts: rp.posts, noOutline: o.noOutline });
   const board = o.hudRoot ? new WinchBoard(o.hudRoot, (n) => o.action(n)) : null;
-  let clock = 0;
+  let clock = 0, drivingNow = false;
+  // ; swaps front / rear on the keydown itself (a tap shorter than a frame is never missed), while driving
+  if (typeof addEventListener === 'function') addEventListener('keydown', (e) => { if (e.code === 'Semicolon' && !e.repeat && drivingNow) ctl.swap(); });
   return {
     ctl, view, board, posts: rp.posts, cruxes: rp.cruxes, anchors, audio: WINCH_AUDIO,
     action: (name) => ctl.action(name),
     // per frame: driving = playing and not paused; assisted = the current run has had help from the line
     frame(car, carView, dt, keys, driving, assisted) {
-      clock += dt;
+      clock += dt; drivingNow = driving;
       if (driving) ctl.update(car, dt, keys); else ctl.attach(car);
       view.update(ctl, carView, clock);
       board?.update(dt, ctl.info(assisted), driving);

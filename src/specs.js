@@ -36,7 +36,8 @@ export const ALL_VEHICLES = [
     lockers: { front: false, rear: true },
     lsd: { front: 900 }, // brake-based traction control (A-TRAC style) on the open front diff
     rearSteer: false,
-    winch: { pull: 1.5, line: 28, fairlead: [0, -0.06, -2.9] }, // [winch] bumper winch: rated pull x weight (first layer), line m, chassis-local fairlead (in the drawn bumper's face, z -2.91 at |x| 0.15-0.3)
+    winch: { pull: 1.5, line: 28, fairlead: [0, -0.06, -2.9], // [winch] bumper winch: rated pull x weight (first layer), line m, chassis-local fairlead (in the drawn bumper's face, z -2.91 at |x| 0.15-0.3)
+      rear: { fairlead: [0, -0.15, 2.74] } }, // [winch] rear winch, as the front (its fields over the front's): in the drawn rear bumper's face (z 2.73 at y -0.25..-0.05)
   },
   {
     id: 'lc70',
@@ -67,7 +68,8 @@ export const ALL_VEHICLES = [
     brakeT: 3800,
     lockers: { front: true, rear: true },
     rearSteer: false,
-    winch: { pull: 1.5, line: 28, fairlead: [0, -0.06, -2.46] }, // [winch] bumper winch (on the drawn bumper's face, z -2.45)
+    winch: { pull: 1.5, line: 28, fairlead: [0, -0.06, -2.46], // [winch] bumper winch (on the drawn bumper's face, z -2.45)
+      rear: { fairlead: [0, -0.1, 2.43] } }, // [winch] rear winch under the spare wheel (the drawn rear bumper's face, z 2.42 at y -0.25..0.1)
   },
   {
     id: 'wrx',
@@ -93,7 +95,8 @@ export const ALL_VEHICLES = [
     lsd: { front: 450, rear: 700 }, // rally-spec limited-slip diffs
     rearSteer: false,
     // [winch] no room for a bumper winch: a compact winch on the front tow eye (lighter pull, shorter, slower line)
-    winch: { kind: 'compact', pull: 1.0, line: 20, speed: 0.8, fairlead: [0, -0.16, -2.31] }, // [winch] on the drawn bumper's face (z -2.30 at the centre)
+    winch: { kind: 'compact', pull: 1.0, line: 20, speed: 0.8, fairlead: [0, -0.16, -2.31], // [winch] on the drawn bumper's face (z -2.30 at the centre)
+      rear: { fairlead: [0, -0.2, 2.16] } }, // [winch] a second compact winch on the rear tow eye (the drawn rear valance, z 2.15 at y -0.2)
   },
   {
     id: 'goat',

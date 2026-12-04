@@ -11,6 +11,9 @@
 //     winch, and a stowed winch is bit-identical to none
 //  E. a pull at an angle yaws the truck toward the anchor without flipping it
 //  F. unhook / teleport / repair clean up (no row, line stowed, motor quiet); assisted-run marking
+//  G. the rear winch: on every rig at the tail, ; swaps (only with the line stowed), anchors behind, a
+//     backwards pull in neutral (capped, motor state, assisted), the choice kept on a respawn, a rig with
+//     no rear winch, and a stowed rear winch bit-identical to none
 // Every scenario checks the peak line load (tension / rated pull) stays at or under 1.
 //   node test/winch.mjs
 const LEDGE = process.argv[2] === '--ledge';
@@ -319,6 +322,83 @@ if (slopeCase) {
   const wrx = placeAt(W, 'wrx', x0 + 6, z0, 0);
   ctl.attach(wrx);
   check(wrx.winch && wrx.winch.ws.kind === 'compact' && wrx.winch.ws.line === 20, `the Rally Sedan carries the compact winch (${wrx.winch?.ws.line} m, ${(wrx.winch?.ws.pull / 1000).toFixed(1)} kN)`);
+}
+
+// ---- G. the rear winch: specs, the swap key, anchors behind, a backwards pull, one line at a time
+{
+  const { winchSpec } = await import('../src/winch/winch.js');
+  for (const id of ['taco', 'lc70', 'wrx']) {
+    const sp = spec(id), m = 2000, f = winchSpec(sp, m), r = winchSpec(sp, m, 'rear'), fl = sp.winch.fairlead;
+    check(f.end === 'front' && f.aimZ === -1 && f.fl.x === fl[0] && f.fl.y === fl[1] && f.fl.z === fl[2] && f.pull === (sp.winch.pull ?? 1.5) * m * G, `${id}: the front winch reads its spec as before`);
+    check(!!r && r.end === 'rear' && r.aimZ === 1 && Math.abs(r.fl.x) < 0.01 && r.fl.z > sp.wheelbase / 2 + 0.6 && r.fl.z < sp.chassis.size[2] / 2 + 0.2 && r.pull === f.pull && r.line === f.line && r.kind === f.kind,
+      `${id}: a rear winch at the tail (fairlead z ${r?.fl.z}, y ${r?.fl.y}; ${r?.line} m, ${(r?.pull / 1000).toFixed(1)} kN at this mass, ${r?.kind}), as strong as the front`);
+  }
+  const W = newWorld(), msgs = [], x0 = 2, z0 = 6;
+  const ahead = manualPost(x0, z0 - 15), behind = manualPost(x0, z0 + 15);
+  const ctl = new WinchController({ R: RAPIER, world: W.world, terrain: W.terrain, anchors: [ahead, behind], toast: (s) => msgs.push(s) });
+  let car = placeAt(W, 'lc70', x0, z0, 0);
+  settle(car, 200);
+  ctl.attach(car);
+  const front = car.winch;
+  check(front.ws.end === 'front' && ctl.info().end === 'front' && ctl.info().rear === true, 'the controller starts on the front winch; the board knows there is a rear one');
+  let c = ctl.finder.candidates(car, front.ws, front.fairlead());
+  check(c.length === 1 && c[0].a === ahead, `the front winch is offered the anchor ahead only (${c.map((q) => q.a === ahead ? 'ahead' : 'behind')})`);
+  ctl.action('winchSwap'); // ; (src/winch/index.js reads its keydown) and the board key
+  const rear = car.winch;
+  check(rear !== front && rear === ctl.winch && rear.ws.end === 'rear' && ctl.info().end === 'rear' && /Rear winch/.test(msgs.at(-1)), `; / the board key swap to the rear winch (car.winch is the rear one; "${msgs.at(-1)}")`);
+  c = ctl.finder.candidates(car, rear.ws, rear.fairlead());
+  check(c.length === 1 && c[0].a === behind, `the rear winch is offered the anchor behind only (${c.map((q) => q.a === ahead ? 'ahead' : 'behind')})`);
+  // hook up with K held, then winch in with U held, in neutral with the engine running
+  if (!car.dt.running) car.dt.startEngine();
+  for (let i = 0; i < 400; i++) car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, H); // the starter catches
+  check(car.dt.running, 'the engine runs');
+  const keys = new Set(['KeyK']);
+  for (let i = 0; i < 0.6 / H; i++) { ctl.update(car, H, keys); car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, H); }
+  keys.clear(); ctl.update(car, H, keys);
+  check(rear.hooked && rear.anchor.anchor === behind && !front.hooked, 'hold K: the rear line is hooked to the anchor behind');
+  ctl.action('winchSwap'); // ; (src/winch/index.js reads its keydown) and the board key
+  check(car.winch === rear && /unhooks it/.test(msgs.at(-1)), `no swap while the line is out: one line at a time ("${msgs.at(-1)}")`);
+  const p0 = car.chassis.translation(), fw = fwdOf(car);
+  let maxLoad = 0, pulled = false, motor = false;
+  keys.add('KeyU');
+  for (let i = 0; i < 12 / H; i++) {
+    ctl.update(car, H, keys); car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, H);
+    maxLoad = Math.max(maxLoad, rear.load); if (rear.state === 'PULLING') pulled = true;
+    if (WINCH_AUDIO.running && WINCH_AUDIO.direction === 'in' && car.winch.running) motor = true;
+    if (rear.L <= 3) break;
+  }
+  keys.clear(); ctl.update(car, H, keys);
+  const p1 = car.chassis.translation(), back = -((p1.x - p0.x) * fw.x + (p1.z - p0.z) * fw.z);
+  console.log(`     rear winch in for up to 12 s: the Cruiser moved ${back.toFixed(2)} m backwards, line ${rear.L.toFixed(1)} m, peak load ${(maxLoad * 100).toFixed(0)}%, heading ${(car.attitude().heading * 57.3).toFixed(1)} deg`);
+  check(back > 4 && pulled && motor, 'U winches the truck in backwards towards the anchor behind (PULLING, the motor sound state runs)');
+  check(maxLoad <= 1.0005, 'line load capped');
+  const game = { active: { trail: 0, t: 5 } };
+  ctl.assist(game, null, null);
+  check(game.active.assisted === true, 'a run the rear line pulled in is assisted');
+  ctl.update(car, H, new Set(['KeyL'])); ctl.update(car, H, new Set());
+  car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, H);
+  check(!rear.hooked && rear.row === null && !WINCH_AUDIO.running, 'L unhooks the rear line: no row, motor quiet');
+  // the choice survives a new truck (respawn); a rig without a rear winch stays on the front one
+  car.destroy(); car = placeAt(W, 'lc70', x0, z0, 0); ctl.attach(car);
+  check(car.winch.ws.end === 'rear' && !car.winch.hooked, 'a respawned truck keeps the rear winch selected, stowed');
+  const bare = spec('taco'); delete bare.winch.rear;
+  const noRear = new Vehicle(RAPIER, W.world, bare, W.terrain, { x: x0 + 8, y: heightAt(x0 + 8, z0) + 1.2, z: z0 }, 0);
+  ctl.attach(noRear);
+  check(noRear.winch.ws.end === 'front' && ctl.info().rear === false, 'a rig with no rear winch uses its front one');
+  ctl.action('winchSwap');
+  check(noRear.winch.ws.end === 'front' && /No rear winch/.test(msgs.at(-1)), `and the swap says so ("${msgs.at(-1)}")`);
+  // a stowed rear winch in use changes nothing: bit-identical to no winch (as D for the front)
+  const runs = [];
+  for (const mode of ['none', 'rear']) {
+    const W2 = newWorld(), cr = placeAt(W2, 'lc70', x0, z0, 0);
+    settle(cr, 200);
+    if (mode === 'rear') { const k = new WinchController({ R: RAPIER, world: W2.world, terrain: W2.terrain, anchors: ANCHORS }); k.end = 'rear'; k.attach(cr); if (cr.winch?.ws.end !== 'rear') fails++; }
+    const d = cr.dt; d.range = 'low'; d.gear = 1;
+    const trace = [];
+    for (let i = 0; i < 5 / H; i++) { cr.step({ throttle: 0.25, brake: 0, steer: 0.1, handbrake: false }, H); if (i % 50 === 0) { const p = cr.chassis.translation(); trace.push(p.x, p.y, p.z); } }
+    runs.push(trace);
+  }
+  check(runs[0].length === runs[1].length && runs[0].every((v, i) => v === runs[1][i]), 'a stowed rear winch in use is bit-identical to no winch');
 }
 
 console.log(fails ? `\n${fails} check(s) FAILED` : '\nall winch checks passed');

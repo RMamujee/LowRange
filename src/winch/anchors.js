@@ -5,8 +5,8 @@
 // DYNAMIC_MAX_WIDTH in src/physics_props.js, low embedded relief and trail ledge slabs are not anchors),
 // and the map's recovery posts (src/winch/recovery_points.js).
 //
-// Candidates: anchors within the line's reach of the fairlead, in front of the truck (within FRONT
-// of straight ahead, a front winch), whose line is clear: it may bend over one crest of ground or rock
+// Candidates: anchors within the line's reach of the fairlead, in front of the winch (within FRONT
+// of straight ahead for the front winch, of straight behind for the rear one), whose line is clear: it may bend over one crest of ground or rock
 // (src/winch/winch.js lineGeometry) but must not cut the ground again after that bend, and no trunk,
 // rock or prop may stand across it (Rapier rays along both legs). Sorted by how well placed they are
 // (near straight ahead, about IDEAL x the line length away), recovery posts first among equals; the
@@ -113,9 +113,10 @@ export class AnchorFinder {
     return { A, geo, d: geo.d };
   }
 
-  // candidates in front of the truck, best first: [{ a, A, geo, d, ang }]
+  // candidates in front of the winch (ahead of the nose for the front winch, behind the tail for the
+  // rear one: ws.aimZ), best first: [{ a, A, geo, d, ang }]
   candidates(car, ws, F) {
-    const q = car.chassis.rotation(), fwd = qrot(q, { x: 0, y: 0, z: -1 });
+    const q = car.chassis.rotation(), fwd = qrot(q, { x: 0, y: 0, z: ws.aimZ ?? -1 });
     const fl = Math.hypot(fwd.x, fwd.z) || 1, fx = fwd.x / fl, fz = fwd.z / fl;
     const out = [];
     const live = this.dynamic ? this.dynamic() : null; // [net] other players' trucks (src/net/session.js), else none
