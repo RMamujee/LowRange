@@ -25,7 +25,9 @@ export const T_STATE = 1;
 const BASE = 1 + 1 + 2 + 4 + 12 + 7 + 6 + 6 + 4 * 10 + 2 * 2 + 1; // 84
 export const STATE_BYTES = BASE;
 export const STATE_BYTES_HOOKED = BASE + 12 + 2;
-export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32 };
+// [daynight] LIGHTS, HIGH: headlights on, high beam. Added without a PROTO bump: clients from before
+// them read the flags byte masked to the six older bits, so they ignore both (lights look off there).
+export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32, LIGHTS: 64, HIGH: 128 };
 
 const POS_LIM = 1000;            // m: every map is well inside this
 const V_LIM = 100;               // m/s
@@ -103,7 +105,7 @@ export function encodeState(s, buf) {
     dv.setUint16(o, Math.round((sp / (2 * Math.PI)) * 65536) & 0xffff, true); o += 2;
   }
   for (let a = 0; a < 2; a++) { dv.setInt16(o, i16(clamp(fin(s.roll[a]), -ANG_LIM, ANG_LIM), 10000), true); o += 2; }
-  dv.setUint8(o, s.flags & 63); o += 1;
+  dv.setUint8(o, s.flags & 255); o += 1;
   if (hooked) {
     for (const k of XYZ) { dv.setInt32(o, Math.round(clamp(fin(s.anchor[k]), -POS_LIM, POS_LIM) * 1000), true); o += 4; }
     dv.setUint16(o, Math.round(clamp(fin(s.line), 0, LINE_LIM) * 100), true); o += 2;
@@ -137,7 +139,7 @@ export function decodeState(bytes, out) {
     out.spin[i] = (dv.getUint16(o, true) / 65536) * 2 * Math.PI; o += 2;
   }
   for (let a = 0; a < 2; a++) { out.roll[a] = clamp(dv.getInt16(o, true) / 10000, -ANG_LIM, ANG_LIM); o += 2; }
-  out.flags = dv.getUint8(o) & 63; o += 1;
+  out.flags = dv.getUint8(o); o += 1;
   const hooked = !!(out.flags & F.HOOKED);
   if (hooked !== (n === STATE_BYTES_HOOKED)) return false;
   if (hooked) {

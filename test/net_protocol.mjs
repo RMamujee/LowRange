@@ -27,7 +27,7 @@ function randomSnap(hooked) {
   for (let i = 0; i < 12; i++) s.wl[i] = R(-2.5, 2.5);
   for (let i = 0; i < 4; i++) { s.steer[i] = R(-0.7, 0.7); s.spin[i] = R(0, Math.PI * 2); }
   for (let i = 0; i < 2; i++) s.roll[i] = R(-0.5, 0.5);
-  s.flags = (rnd() < 0.5 ? F.BRAKE : 0) | (rnd() < 0.3 ? F.REVERSE : 0) | F.RUNNING | (hooked ? F.HOOKED | F.TAUT : 0);
+  s.flags = (rnd() < 0.5 ? F.BRAKE : 0) | (rnd() < 0.3 ? F.REVERSE : 0) | F.RUNNING | (hooked ? F.HOOKED | F.TAUT : 0) | (rnd() < 0.5 ? F.LIGHTS | (rnd() < 0.5 ? F.HIGH : 0) : 0);
   if (hooked) { s.anchor = { x: R(-400, 400), y: R(-50, 150), z: R(-400, 400) }; s.line = R(1.2, 28); }
   return s;
 }
@@ -48,6 +48,12 @@ for (let k = 0; k < 2000; k++) {
   if (hooked) { worst.a = Math.max(worst.a, d3(s.anchor, o.anchor)); worst.L = Math.max(worst.L, Math.abs(s.line - o.line)); }
   if (o.flags !== s.flags || o.cfg !== s.cfg || o.seq !== s.seq || o.time !== s.time) ok1 = false;
 }
+{ // [daynight] headlight bits: carried, same length, and a client from before them (flags & 63) still reads the rest
+  const s = randomSnap(true); s.flags = F.BRAKE | F.RUNNING | F.HOOKED | F.LIGHTS | F.HIGH;
+  const o = newSnap(), n = encodeState(s, buf);
+  check(n === STATE_BYTES_HOOKED && decodeState(buf.subarray(0, n), o) && o.flags === s.flags && (o.flags & 63) === (F.BRAKE | F.RUNNING | F.HOOKED) && F.LIGHTS === 64 && F.HIGH === 128 && PROTO === 1,
+    `headlight flags (64 on, 128 high beam) ride in the old flags byte: same size, PROTO unchanged, the older six bits intact (${o.flags})`);
+}
 check(ok1, `2000 random snapshots encode to ${STATE_BYTES} / ${STATE_BYTES_HOOKED} bytes and decode with the same flags, config, sequence and time`);
 check(worst.p <= 0.0005 && worst.a <= 0.0005, `position / anchor within 0.5 mm (worst ${(worst.p * 1000).toFixed(3)} / ${(worst.a * 1000).toFixed(3)} mm)`);
 check(worst.q < 0.0003, `rotation within 0.3 mrad (worst ${(worst.q * 1000).toFixed(3)} mrad)`);
@@ -64,7 +70,7 @@ check(worst.sp <= Math.PI / 65536 + 1e-6 && worst.L <= 0.005 + 1e-6, `wheel spin
 // ---------------- 2. fuzz
 const finiteSnap = (o) => [o.p.x, o.p.y, o.p.z, o.q.x, o.q.y, o.q.z, o.q.w, o.v.x, o.v.y, o.v.z, o.w.x, o.w.y, o.w.z, ...o.wl, ...o.steer, ...o.spin, ...o.roll, o.anchor.x, o.anchor.y, o.anchor.z, o.line].every(Number.isFinite)
   && Math.abs(Math.hypot(o.q.x, o.q.y, o.q.z, o.q.w) - 1) < 1e-6 && Math.abs(o.p.x) <= 1000 && Math.abs(o.p.y) <= 1000 && Math.abs(o.p.z) <= 1000
-  && o.wl.every((v) => Math.abs(v) <= 6) && o.steer.every((v) => Math.abs(v) <= 3) && o.roll.every((v) => Math.abs(v) <= 3) && o.spin.every((v) => v >= 0 && v < 7) && o.line >= 0 && o.line <= 600 && (o.flags & ~63) === 0;
+  && o.wl.every((v) => Math.abs(v) <= 6) && o.steer.every((v) => Math.abs(v) <= 3) && o.roll.every((v) => Math.abs(v) <= 3) && o.spin.every((v) => v >= 0 && v < 7) && o.line >= 0 && o.line <= 600 && (o.flags & ~255) === 0;
 let threw = 0, accepted = 0, badAccepted = 0;
 const inputs = [];
 for (let k = 0; k < 20000; k++) {

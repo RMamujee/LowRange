@@ -445,7 +445,7 @@ export function createSession(ctx) {
       if (line) { line.anchor = w.anchor; line.L = w.L; line.taut = w.taut; }
       const n = encodeState(sampleTruck(car, S.snap, {
         cfg: S.cfg, seq: S.seq++, time: now, brake: inp && (inp.brake > 0.05 || inp.handbrake), reverse: d.gear < 0 && d.running && !d.dead,
-        running: d.running, inRun: !!ctx.game.active, line,
+        running: d.running, inRun: !!ctx.game.active, line, lights: inp ? inp.lights | 0 : 0, // [daynight]
       }), S.buf);
       room.sendState(S.buf.slice(0, n));
     }
