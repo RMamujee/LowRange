@@ -2,7 +2,7 @@
 // heightfield grid, the convex-rock kit and the Rapier terrain colliders.
 // No three.js here so maps can be built headless in Node for physics tests.
 
-export const MAT = { GRASS: 0, DIRT: 1, ROCK: 2, MUD: 3, SAND: 4, GRAVEL: 5, ROAD: 6, TARMAC: 7, WATER: 8, WOOD: 9 };
+export const MAT = { GRASS: 0, DIRT: 1, ROCK: 2, MUD: 3, SAND: 4, GRAVEL: 5, ROAD: 6, TARMAC: 7, WATER: 8, WOOD: 9, SNOW: 10, ICE: 11 };
 export const MAT_INFO = [
   // mu: tyre friction, rr: rolling resistance (x wheel load), drag: viscous drag through the medium
   // color: sRGB 0..1 for the HUD, minimap and dust; the base tone of each ground ramp (src/gfx/palette.js)
@@ -17,6 +17,12 @@ export const MAT_INFO = [
   { name: 'Water',  mu: 0.60, rr: 0.050, drag: 90,  color: [0.36, 0.69, 0.80] },
   // not a ground surface: loose logs and stumps (src/physics_props.js); bark is a bit slippery
   { name: 'Wood',   mu: 0.60, rr: 0.015, drag: 0,   color: [0.55, 0.38, 0.22] },
+  // [snow] winter surfaces (Brimfrost Valley, src/maps/snow.js; no other map has them). Snow: packed snow
+  // under a tyre (a plowed road, a rut, snow shallower than the tyre sinks); deep snow is the soft layer
+  // src/mud.js carries (SNOW medium) on top of this. Ice: lake, creek and glaze; mu is the static
+  // (rolling) grip, a sliding tyre keeps about 60% of it (Vehicle.tyreGrip): about 0.07-0.12
+  { name: 'Snow',   mu: 0.30, rr: 0.025, drag: 0,   color: [0.90, 0.93, 0.97] },
+  { name: 'Ice',    mu: 0.12, rr: 0.010, drag: 0,   color: [0.66, 0.82, 0.90] },
 ];
 export const MUD_SINK = 0.38;
 export const DIFF = {
@@ -247,8 +253,10 @@ export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = [
   // Tree trunks stay single cylinders (the crash model reads a trunk's radius off its shape).
   const shared = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), body = () => shared;
   const rockGroups = new Map(), tiles = new Map();
+  // [snow] r.ice: a glazed rock (src/maps/snow.js); its own colliders, listed in iceHandles: tyres on it grip as on ice
+  const iceHandles = new Set();
   for (const r of rocks) {
-    const kind = r.ledge ? 'ledge' : r.embed ? 'embed' : r.over ? 'over' : 'rock';
+    const kind = r.ice ? 'ice' : r.ledge ? 'ledge' : r.embed ? 'embed' : r.over ? 'over' : 'rock';
     const key = `${kind}:${Math.floor(r.x / ROCK_TILE)}:${Math.floor(r.z / ROCK_TILE)}`;
     if (!tiles.has(key)) tiles.set(key, { kind, rocks: [] });
     tiles.get(key).rocks.push(r);
@@ -259,6 +267,7 @@ export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = [
     const c = world.createCollider(RAPIER.ColliderDesc.compound(shapes, pos, rot).setFriction(1.0).setCollisionGroups(GROUP_WORLD), shared);
     rockHandles.add(c.handle);
     rockGroups.set(c.handle, g);
+    if (g.kind === 'ice') iceHandles.add(c.handle);
   }
   for (const t of trees) {
     world.createCollider(RAPIER.ColliderDesc.cylinder(1.5, 0.22 * t.s).setTranslation(t.x, t.y + 1.5, t.z).setFriction(0.8).setCollisionGroups(GROUP_WORLD), body());
@@ -269,5 +278,5 @@ export function buildTerrainPhysics(RAPIER, world, grid, rocks, trees, props = [
       .setRotation({ x: 0, y: Math.sin(b.rotY / 2), z: 0, w: Math.cos(b.rotY / 2) }));
     world.createCollider(RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setFriction(0.5).setRestitution(0.2).setCollisionGroups(GROUP_WORLD), body);
   }
-  return { ground, rockHandles, rockGroups };
+  return { ground, rockHandles, rockGroups, iceHandles };
 }

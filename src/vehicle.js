@@ -25,6 +25,8 @@ const STICK_V = 0.04, HOLD_BETA = 0.1, HOLD_MAX = 0.05, HOLD_CFM = 1e-4;
 // A loose prop under tyres standing still (none rolling or spinning faster than PIN_V) for 0.1 s is
 // pinned: a fixed body, ground for the hold, until they move on again (postPhysics, step 2).
 const PIN_V = 0.15;
+// [snow] grip of a sliding (spinning or locked) tyre on ice, as a share of its rolling grip; studded tyres
+const ICE_SLIDE = 0.6, ICE_SLIDE_STUDS = 0.8;
 
 // ---- tiny vector/quaternion helpers (plain objects, no three.js) ----
 const v = (x, y, z) => ({ x, y, z });
@@ -64,6 +66,7 @@ export class Vehicle {
     // crash model (src/damage/crash.js): impact energy, the body's deformation cage, mechanical damage
     this.crash = new CrashModel(this);
     this.deepSand = sandDepthAt ? new DeepSand(this, sandDepthAt) : null; // [deep sand] null on maps without dunes: no change there
+    this.soft = [terrain.mud, terrain.snow].filter(Boolean); // [mud] soft ground (src/mud.js): bog mud on every map, [snow] deep snow where the map has it
     const t = spec.tire;
     this.wheelI = t.mass * t.radius * t.radius * 0.7;
     this.dt = new Drivetrain(spec, this.wheelI);
@@ -529,7 +532,7 @@ export class Vehicle {
       }
     }
 
-    if (this.terrain.mud) { this.mudPre(h); this.mudBelly(h); } // [mud]
+    if (this.soft.length) { this.mudPre(h); this.mudBelly(h); } // [mud] ([snow] and deep snow)
 
     // aero drag
     const lv = this.chassis.linvel();
@@ -559,7 +562,7 @@ export class Vehicle {
   }
 
   matOf(collider, p) {
-    if (this.terrain.rockHandles.has(collider.handle)) return MAT.ROCK;
+    if (this.terrain.rockHandles.has(collider.handle)) return this.terrain.iceHandles?.has(collider.handle) ? MAT.ICE : MAT.ROCK; // [snow] glazed rock
     const prop = this.terrain.propInfo && this.terrain.propInfo.get(collider.handle); // loose rocks / logs (physics_props.js)
     if (prop) return prop.mat;
     if (collider.handle === this.terrain.ground.handle) return materialAt(p.x, p.z);
@@ -578,11 +581,13 @@ export class Vehicle {
       if (mat === MAT.ROCK) mu *= mix(1, 1.15, f);
       else if (mat === MAT.SAND) { mu *= mix(1, 1.12, f); rr *= Math.max(0.2, mix(1, 0.55, f)); }
       else if (mat === MAT.MUD) mu *= mix(1, 1.06, f);
+      else if (mat === MAT.SNOW) mu *= mix(1, 1.06, f); // [snow] a longer, softer patch bites a little more snow
       else rr *= mix(1, 1.25, f);
     }
     if (this.tyre.rrSpeed) rr += this.tyre.rrSpeed; // [tyre pressure] a flexing carcass heats up at speed
-    // a spinning tyre grips less than a rolling one (static vs sliding friction)
-    if (slipping) mu *= mat === MAT.ROCK ? 0.8 : 0.88;
+    // a spinning tyre grips less than a rolling one (static vs sliding friction); [snow] on ice far less:
+    // a sliding tyre melts a film of water under it (0.12 -> 0.07); studs keep scratching in (x 0.8)
+    if (slipping) mu *= mat === MAT.ROCK ? 0.8 : mat === MAT.ICE ? (this.spec.tire.studs ? ICE_SLIDE_STUDS : ICE_SLIDE) : 0.88;
     return { mu, rr };
   }
 
@@ -655,7 +660,7 @@ export class Vehicle {
       }
     }
 
-    if (this.terrain.mud) this.mudPatches(patches, axes); // [mud] tyres held up by soft mud grip on it too
+    if (this.soft.length) this.mudPatches(patches, axes); // [mud] tyres held up by soft mud grip on it too
 
     // body / axle contacts -> impact energy, deformation, mechanical damage (src/damage/crash.js)
     for (const hit of hits) {
@@ -811,6 +816,7 @@ export class Vehicle {
       let { mu, rr } = this.tyreGrip(pt.mat, Math.hypot(slipL, slipLat) > 1.0);
       const ds = this.deepSand && this.deepSand.grip(pt.wheel, pt.mat); // [deep sand] null off dune sand
       if (ds) mu *= ds.mu;
+      if (pt.softMu) mu *= pt.softMu; // [snow] fresh powder grips less than a packed track
       if (this.health.tire[pt.wheel] < 0.35) { mu *= 0.6; rr *= 3; } // flat tyre
       pt.mu = mu;
       pt.cap = mu * pt.N * h;
@@ -984,7 +990,7 @@ export class Vehicle {
       this.health.tire[i] = Math.min(this.health.tire[i], 0.3);
       this.damageEvents.push(`Bead popped: ${TyrePressure.NAMES[i]} tyre is flat. Backspace respawns repaired`);
     }
-    if (this.terrain.mud) this.mudWork(h, patches); // [mud] ruts, digging, churn
+    if (this.soft.length) this.mudWork(h, patches); // [mud] ruts, digging, churn
     // engine torque reaction rolls the chassis
     const fwd = qrot(cq, v(0, 0, -1));
     this.chassis.applyTorqueImpulse(scale(fwd, -this.dt.engineTorque * h * 0.8), true);
@@ -998,8 +1004,10 @@ export class Vehicle {
   // contact patch carrying that force (mudPatches), and works the mud: ruts, churn, digging when
   // it spins (mudWork). The belly and solid-axle diffs drag through it once the truck sinks
   // that far (mudBelly). Everything outside the bogs is untouched.
+  // [snow] the same for deep snow: this.soft holds the map's soft-ground fields (terrain.mud, and
+  // terrain.snow on a map with snow, src/mud.js SNOW); a tyre is in the first that bears it
   mudPre(h) {
-    const { spec } = this, t = spec.tire, mud = this.terrain.mud;
+    const { spec } = this, t = spec.tire;
     const Wst = (this.mass * G) / 4;
     this.mudState ||= [0, 1, 2, 3].map(() => ({ N: 0, z: 0 }));
     for (let i = 0; i < 4; i++) {
@@ -1014,20 +1022,23 @@ export class Vehicle {
       dx /= dl; dy /= dl; dz /= dl;
       const r = this.tyreR[i]; // [tyre pressure] loaded radius; the footprint follows the live pressure (f)
       const bx = c.x + dx * r, by = c.y + dy * r, bz = c.z + dz * r;
-      mud.tyre(bx, bz, by, t.radius, t.width, this.tyre.f, st);
-      if (st.F <= 0) continue;
+      let mud = null;
+      for (const f of this.soft) { f.tyre(bx, bz, by, t.radius, t.width, this.tyre.f, st, i); if (st.F > 0) { mud = f; break; } }
+      if (!mud) continue;
+      const P = mud.P;
+      st.field = mud;
       const lv = w.linvel();
-      const N = Math.max(0, Math.min(6 * Wst, st.F - mudDamping(st.A, t.mass, h) * lv.y));
+      const N = Math.max(0, Math.min(6 * Wst, st.F - mudDamping(st.A, t.mass, h, P) * lv.y));
       w.applyImpulse(v(0, N * h, 0), true);
       st.N = N; st.x = bx; st.zz = bz; st.y = by;
-      ws.sink = st.z; ws.grounded = true; ws.mat = MAT.MUD;
+      ws.sink = st.z; ws.grounded = true; ws.mat = mud.mat;
       // compaction resistance + viscous drag against the tyre's motion over the ground
       const sp = Math.hypot(lv.x, lv.z);
       if (sp > 1e-4) {
         // the tyre model already charges the surface's rolling resistance (MAT_INFO mud rr) on
         // this load: compaction only adds what it costs beyond that (total: max(rr N, plough + floor N))
-        const rr0 = MAT_INFO[MAT.MUD].rr * this.treadMul[MAT.MUD][1];
-        const plough = Math.max(0, st.plough - (rr0 - MUD.RR_FLOOR) * N);
+        const rr0 = MAT_INFO[mud.mat].rr * this.treadMul[mud.mat][1];
+        const plough = Math.max(0, st.plough - (rr0 - P.RR_FLOOR) * N);
         const R = plough * (sp / (sp + 0.15)) + st.visc * sp;
         this.chassis.applyImpulseAtPoint(v((-lv.x / sp) * R * h, 0, (-lv.z / sp) * R * h), v(bx, by, bz), true);
       }
@@ -1038,7 +1049,10 @@ export class Vehicle {
   // diff) that sink below the mud's bearing surface are held up by it (taking weight off the
   // tyres: high-centred) and drag through it.
   mudBelly(h) {
-    const { spec } = this, mud = this.terrain.mud;
+    for (const f of this.soft) this.softBelly(h, f);
+  }
+  softBelly(h, mud) {
+    const { spec } = this, P = mud.P;
     const [cw, ch, cl] = spec.chassis.size;
     const q = this.chassis.rotation(), c0 = this.chassis.translation();
     const s = this._mudS ||= {};
@@ -1055,12 +1069,13 @@ export class Vehicle {
     for (const [body, p, area] of pts) {
       mud.sample(p.x, p.z, s);
       if (s.m < 0.01) continue;
-      const pz = this.terrain.mud.grid.visualHeightAt(p.x, p.z) - s.e + s.berm - p.y;
+      const pz = mud.grid.visualHeightAt(p.x, p.z) - s.e + s.berm - p.y;
       if (pz <= 0) continue;
       const vp = body.velocityAtPoint(p);
-      const Fv = Math.max(0, (MUD.BELLY_K * s.m * Math.min(pz, 0.5) * area) / (1 + s.w) - MUD.DAMP * area * vp.y);
+      // (mud: churn softens it; [snow] packing firms it)
+      const Fv = Math.max(0, (mud.packs ? P.BELLY_K * s.m * Math.min(pz, 0.5) * area * (1 + P.PACK_K * s.w) : (P.BELLY_K * s.m * Math.min(pz, 0.5) * area) / (1 + s.w)) - P.DAMP * area * vp.y);
       const sp = Math.hypot(vp.x, vp.z);
-      const Fh = (MUD.BELLY_MU * Fv + MUD.VISC * 4 * area * sp) * (sp / (sp + 0.15));
+      const Fh = (P.BELLY_MU * Fv + P.VISC * 4 * area * sp) * (sp / (sp + 0.15));
       const k = sp > 1e-4 ? (Fh * h) / sp : 0;
       body.applyImpulseAtPoint(v(-vp.x * k, Fv * h, -vp.z * k), p, true);
     }
@@ -1083,21 +1098,22 @@ export class Vehicle {
       // patch velocity in the contact plane only: the wheel bobbing on the soft mud is not slip
       // (and must not stop a standing tyre counting as standing for the static hold)
       const vp0 = add(this.wheels[i].linvel(), cross(this.knuckles[i].angvel(), r)), vp = sub(vp0, scale(n, dot(vp0, n)));
-      patches.push({ wheel: i, p, n, d, e: cross(n, d), k, vp, N: st.N, mat: MAT.MUD, ob: null, prop: null, mud: true, oh: 'mud' }); // oh: a stable id for per-patch state
+      const sf = st.field, snow = sf.packs; // [snow] deep snow: its own material and anchor key, and the powder's grip share
+      patches.push({ wheel: i, p, n, d, e: cross(n, d), k, vp, N: st.N, mat: sf.mat, ob: null, prop: null, mud: true, oh: snow ? 'snow' : 'mud', softMu: snow ? st.mu : 0 }); // oh: a stable id for per-patch state
       this.wheelState[i].contact = true;
     }
   }
 
   // after the solve: each tyre in the mud presses its rut, churns it, and digs when it spins
+  // ([snow] in snow: presses and packs its track)
   mudWork(h, patches) {
-    const mud = this.terrain.mud;
-    mud.clock += h;
+    for (const f of this.soft) f.clock += h;
     for (const pt of patches) {
       if (!pt.mud) continue;
       const st = this.mudState[pt.wheel], dl = Math.hypot(pt.d.x, pt.d.z);
       if (dl < 1e-3) continue;
       const roll = dot(pt.vp, pt.d), slip = this.wheelState[pt.wheel].slip;
-      mud.work(st.x, st.zz, pt.d.x / dl, pt.d.z / dl, st.bw, st.L, st.z, roll, slip, h);
+      st.field.work(st.x, st.zz, pt.d.x / dl, pt.d.z / dl, st.bw, st.L, st.z, roll, slip, h, pt.wheel);
     }
   }
 
