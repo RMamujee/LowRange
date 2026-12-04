@@ -962,6 +962,7 @@ export class VehicleView {
 
   dispose() {
     this.damage.dispose();
+    this.lamps.dispose(); // [lamps] this truck's own lamp materials
     this.scene.remove(this.root);
     this.root.traverse((o) => { if (o.geometry && o.geometry !== LEAF_GEO) o.geometry.dispose(); });
   }

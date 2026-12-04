@@ -12,10 +12,19 @@
 // when broken. They opt out of the outline pass (outline id 0): a lens a few game pixels big at
 // Chunky 4x would otherwise be all outline.
 //
-// Light: the lens face glows, plus one soft spot light (no shadows) from the tail pointing down
-// behind the truck. Under the toon ramp it only lifts the ground's band, so it shows as a stepped
-// pool in shade and is invisible on sunlit ground. It is always in the scene (intensity 0 when off),
-// so switching it never changes the scene's light count (no shader recompiles).
+// Light: the lens face glows, plus a pool of light from the tail down behind the truck. The pool is
+// a shader lamp (gfx/toon.js uLamp*, a slot the time of day fills for the local truck only), not a
+// three.js light: no light in the scene, so nothing ever changes the light count or recompiles. A
+// lamp only lifts a surface to its own stepped level, so by day it shows as a stepped pool in shade
+// and is invisible on sunlit ground; at night it is the light you see by.
+//
+// [daynight] Headlights (HeadLamps below, the same view): the body's own front lamps (every island
+// of a lamp material at the front, glTF or procedural) get a lens: a copy of those triangles 4 mm
+// proud of them, in a material of this truck's own (a clone of the lamp's, so it looks exactly like
+// the lamp when off and glows when on). Two beams from the left and right lamps are shader lamps,
+// low or high beam. The tail lamps glow at a middle level with the headlights on. Every truck gets
+// its own lamp materials (glTF materials are otherwise one instance shared by every truck of that
+// rig, so one truck's brake or head lamps would light another's).
 import * as THREE from 'three';
 
 // Where each body style carries its reverse lamps, relative to the rear lamp cluster on each side.
@@ -32,8 +41,17 @@ export const REVERSE = {
 
 const LENS_T = 0.012;           // lens thickness
 const LENS_OFF = 0.004;         // gap from the surface behind it (no z-fighting at any distance)
-const REVERSE_ON = 1.5, TAIL_ON = 1.6, TAIL_IDLE = 0.15;
-const POOL = { intensity: 16, distance: 7, angle: 0.8, penumbra: 0.7, reach: 3.2 };
+const REVERSE_ON = 1.5, TAIL_ON = 1.6, TAIL_IDLE = 0.15, TAIL_LIT = 0.7;
+// the reverse pool: shader lamp intensity, range (m), cone half angle (rad), soft share, aim point behind
+const POOL = { intensity: 1.4, distance: 7.5, angle: 0.8, penumbra: 0.7, reach: 3.2 };
+// [daynight] headlight beams (per beam, two beams): intensity, range m, cone half angle, soft share,
+// aim below level (rad). Low: a wide pool to about 25 m; high: narrower and level, out to 60 m.
+export const BEAM = {
+  low: { i: 1.25, range: 34, angle: 0.62, soft: 0.6, aim: 0.045 },
+  high: { i: 1.7, range: 62, angle: 0.42, soft: 0.65, aim: 0.012 },
+};
+const HEAD_GLOW = { off: null, low: 1.6, high: 2.4 }; // lens emissive intensity (off: the lamp's own idle glow)
+const HEAD_LENS_OFF = 0.004; // lens copy stands this far proud of the lamp
 
 const isLampMat = (m) => m && /lamp|light/i.test(m.name || '') && !/glass/i.test(m.name) && m.name !== 'ReverseLamp';
 
@@ -162,12 +180,106 @@ function placeLens(body, targets, r, zFrom) {
   return { centre: c, normal };
 }
 
+// [daynight] The front lamps of a body: every island of a lamp material whose front sits within
+// FRONT_BAND of the frontmost lamp. Returns, per source material, the islands' triangles in body
+// space (non-indexed: position, normal, uv when the source has one) pushed HEAD_LENS_OFF out along
+// each triangle's normal, and the islands' centres (for the beams' origins).
+const FRONT_BAND = 0.45;
+function frontLamps(body) {
+  body.updateMatrixWorld(true);
+  const inv = body.matrixWorld.clone().invert();
+  const found = []; // { mat, tris: [{ p: [3 x Vector3], n: Vector3, uv: [3 x Vector2] | null }], box }
+  body.traverse((o) => {
+    if (!o.isMesh || !o.geometry.attributes.position) return;
+    for (let p = o; p && p !== body; p = p.parent) if (!p.visible) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (!mats.some(isLampMat)) return;
+    const m = o.matrixWorld.clone().premultiply(inv);
+    const g = o.geometry, pos = g.attributes.position, uvA = g.attributes.uv, idx = g.index;
+    const n = pos.count, key = new Map(), wid = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+      let w = key.get(k); if (w === undefined) { w = key.size; key.set(k, w); } wid[i] = w;
+    }
+    const par = Int32Array.from({ length: key.size }, (_, i) => i);
+    const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    const tc = idx ? idx.count : n;
+    const groups = g.groups.length ? g.groups : [{ start: 0, count: tc, materialIndex: 0 }];
+    const tris = []; // [a, b, c, mat]
+    for (const gr of groups) {
+      const mat = mats[gr.materialIndex ?? 0] ?? mats[0];
+      if (!isLampMat(mat)) continue;
+      for (let t = gr.start; t + 2 < gr.start + gr.count; t += 3) {
+        const a = idx ? idx.getX(t) : t, b = idx ? idx.getX(t + 1) : t + 1, c = idx ? idx.getX(t + 2) : t + 2;
+        tris.push([a, b, c, mat]);
+        for (const v of [b, c]) { const ra = find(wid[a]), rv = find(wid[v]); if (ra !== rv) par[rv] = ra; }
+      }
+    }
+    const isl = new Map(); // root -> { mat, tris, box }
+    const v = new THREE.Vector3();
+    for (const [a, b, c, mat] of tris) {
+      const r = find(wid[a]);
+      let I = isl.get(r); if (!I) isl.set(r, (I = { mat, tris: [], box: new THREE.Box3() }));
+      const P = [a, b, c].map((i) => v.fromBufferAttribute(pos, i).applyMatrix4(m).clone());
+      const nn = new THREE.Vector3().subVectors(P[1], P[0]).cross(new THREE.Vector3().subVectors(P[2], P[0]));
+      if (nn.lengthSq() < 1e-14) continue;
+      nn.normalize();
+      for (const p of P) I.box.expandByPoint(p);
+      I.tris.push({ p: P, n: nn, uv: uvA ? [a, b, c].map((i) => new THREE.Vector2(uvA.getX(i), uvA.getY(i))) : null });
+    }
+    found.push(...[...isl.values()].filter((I) => I.tris.length));
+  });
+  if (!found.length) return { byMat: new Map(), centres: [] };
+  const frontZ = Math.min(...found.map((I) => I.box.min.z));
+  const front = found.filter((I) => I.box.min.z < frontZ + FRONT_BAND);
+  const byMat = new Map();
+  for (const I of front) { let L = byMat.get(I.mat); if (!L) byMat.set(I.mat, (L = [])); L.push(...I.tris); }
+  const c = new THREE.Vector3();
+  return { byMat, centres: front.map((I) => I.box.getCenter(c).clone()), frontZ };
+}
+function lensGeometry(tris) {
+  const n = tris.length * 3, P = new Float32Array(n * 3), N = new Float32Array(n * 3), hasUv = tris.every((t) => t.uv), U = hasUv ? new Float32Array(n * 2) : null;
+  // each corner moves out along the mean normal of every triangle meeting at that point, so corners
+  // that were one point stay one point (the lens keeps the lamp's islands: one pane per lamp)
+  const key = (p) => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)},${Math.round(p.z * 1e4)}`;
+  const avg = new Map();
+  for (const t of tris) for (const p of t.p) { const k = key(p); const a = avg.get(k); if (a) a.add(t.n); else avg.set(k, t.n.clone()); }
+  for (const a of avg.values()) a.normalize();
+  tris.forEach((t, k) => {
+    for (let j = 0; j < 3; j++) {
+      const o = (k * 3 + j) * 3, p = t.p[j], a = avg.get(key(p));
+      P[o] = p.x + a.x * HEAD_LENS_OFF; P[o + 1] = p.y + a.y * HEAD_LENS_OFF; P[o + 2] = p.z + a.z * HEAD_LENS_OFF;
+      N[o] = t.n.x; N[o + 1] = t.n.y; N[o + 2] = t.n.z;
+      if (U) { U[(k * 3 + j) * 2] = t.uv[j].x; U[(k * 3 + j) * 2 + 1] = t.uv[j].y; }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  if (U) g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  return g;
+}
+// a beam slot (body space): origin, unit direction; world / view filled per frame
+const beamSlot = () => ({ o: new THREE.Vector3(), d: new THREE.Vector3(0, 0, -1), pos: new THREE.Vector3(), dir: new THREE.Vector3(), i: 0, cosOuter: 0.8, cosInner: 0.9, range: 1 });
+const setCone = (s, angle, soft) => { s.cosOuter = Math.cos(angle); s.cosInner = Math.cos(angle * (1 - soft)); };
+
 export class RearLamps {
   // view: the VehicleView (its body already final: glTF swapped in, before BodyDamage is built)
   constructor(view, spec) {
     this.view = view; this.v = view.v; this.spec = spec;
     const body = view.body;
     const L = body.userData.lights || (body.userData.lights = {});
+    this.own = []; // materials made here (disposed with the view)
+    // glTF TailLight materials: this truck's own copies (the originals are shared by every truck of the rig)
+    if (view.tailMats.length) {
+      const copies = new Map();
+      body.traverse((o) => {
+        if (!o.isMesh) return;
+        const swap = (m) => { if (!view.tailMats.includes(m)) return m; let c = copies.get(m); if (!c) { c = m.clone(); copies.set(m, c); this.own.push(c); } return c; };
+        o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+      });
+      view.tailMats.splice(0, view.tailMats.length, ...copies.values());
+    }
     this.tailMats = view.tailMats; // glTF TailLight materials (the procedural one is L.tail)
     this.L = L;
     const mat = this.mat = new THREE.MeshStandardMaterial({ color: 0xc4c2bb, emissive: 0xfff2d8, emissiveIntensity: 0, roughness: 0.25, flatShading: true, name: 'ReverseLamp' });
@@ -199,19 +311,75 @@ export class RearLamps {
       body.add(lens);
       this.lenses.push(lens);
     }
-    // soft pool of light on the ground behind the truck (no shadow)
-    const spot = this.spot = new THREE.SpotLight(0xfff0d6, 0, POOL.distance, POOL.angle, POOL.penumbra, 2);
-    spot.castShadow = false;
-    spot.name = 'ReversePool';
+    // the pool of light on the ground behind the truck: a shader lamp slot (no shadow)
+    const pool = this.pool = beamSlot();
+    pool.range = POOL.distance; setCone(pool, POOL.angle, POOL.penumbra);
     if (this.lenses.length) {
       const y = this.lenses.reduce((a, l) => a + l.position.y, 0) / this.lenses.length;
       const z = Math.max(...this.lenses.map((l) => l.position.z)) + 0.08;
-      spot.position.set(0, y, z);
-      spot.target.position.set(0, spec.axleY - spec.tire.radius, z + POOL.reach);
+      pool.o.set(0, y, z);
+      pool.d.set(0, spec.axleY - spec.tire.radius - y, POOL.reach).normalize();
     }
-    body.add(spot, spot.target);
-    this.on = { reverse: false, brake: false };
+    this.on = { reverse: false, brake: false, lights: 0 };
+    this.buildHead(body, width);
   }
+
+  // [daynight] head lamp lenses and the two beams (see the top of the file)
+  buildHead(body, width) {
+    const { byMat, centres } = frontLamps(body);
+    this.headMats = []; this.headLenses = []; this.headIdle = new Map();
+    for (const [src, tris] of byMat) {
+      const m = src.clone();
+      m.name = 'HeadLamp';
+      m.userData = { ...src.userData };
+      // off: exactly the lamp's own look; on: the same glow (its emissive map's texel colours, white
+      // lamps white and amber corners amber, or its emissive colour) turned up. A lamp with no glow
+      // of its own glows in its base colour.
+      if (m.emissive.getHex() === 0) { m.emissive.copy(m.color); this.headIdle.set(m, 0); } else this.headIdle.set(m, src.emissiveIntensity);
+      m.emissiveIntensity = this.headIdle.get(m);
+      this.own.push(m); this.headMats.push(m);
+      const lens = new THREE.Mesh(lensGeometry(tris), m);
+      lens.name = 'HeadLamp'; lens.castShadow = false; lens.receiveShadow = false;
+      body.add(lens);
+      this.headLenses.push(lens);
+    }
+    // (listed in body.userData.lights so src/fx/mud_coat.js keeps them: the view drives their glow)
+    this.headMats.forEach((m, k) => { this.L['headLens' + k] = m; });
+    // beams: from the left and right front lamps (mirrored if one side has none), a little ahead
+    const left = centres.filter((c) => c.x < -0.05), right = centres.filter((c) => c.x > 0.05);
+    const mean = (A) => A.reduce((a, c) => a.add(c), new THREE.Vector3()).multiplyScalar(1 / A.length);
+    let l = left.length ? mean(left) : null, r = right.length ? mean(right) : null;
+    if (!l && !r) { const c = centres.length ? mean(centres) : new THREE.Vector3(0, 0.3, -2); l = c.clone().setX(-width * 0.3); r = c.clone().setX(width * 0.3); }
+    if (!l) l = r.clone().setX(-r.x); if (!r) r = l.clone().setX(-l.x);
+    const y = (l.y + r.y) / 2, z = Math.min(l.z, r.z) - 0.06;
+    this.beams = [beamSlot(), beamSlot()];
+    this.beams[0].o.set(l.x, y, z); this.beams[1].o.set(r.x, y, z);
+  }
+
+  // [daynight] headlights: 0 off, 1 low, 2 high (the view sets them from input.lights)
+  setHead(mode) {
+    const lit = this.panes((m) => this.headMats.includes(m));
+    const k = lit.total ? lit.intact / lit.total : 1;
+    for (const m of this.headMats) m.emissiveIntensity = mode ? (mode === 2 ? HEAD_GLOW.high : HEAD_GLOW.low) : this.headIdle.get(m);
+    const B = mode === 2 ? BEAM.high : BEAM.low;
+    for (const b of this.beams) {
+      b.i = mode && this.headMats.length ? B.i * k : 0;
+      b.range = B.range; setCone(b, B.angle, B.soft);
+      b.d.set(0, -Math.sin(B.aim), -Math.cos(B.aim));
+    }
+    this.on.lights = mode;
+  }
+
+  // The local truck's shader lamps for this frame, in world space: [left beam, right beam, reverse
+  // pool] (each { pos, dir, i, cosOuter, cosInner, range }; i 0 when off). src/daynight/sky.js
+  // moves them into view space for the toon shader.
+  slots() {
+    const M = this.view.body.matrixWorld;
+    for (const s of [...this.beams, this.pool]) { s.pos.copy(s.o).applyMatrix4(M); s.dir.copy(s.d).transformDirection(M); }
+    return [this.beams[0], this.beams[1], this.pool];
+  }
+
+  dispose() { for (const m of this.own) m.dispose(); this.own.length = 0; }
 
   // Panes of the given materials as the crash damage view sees them: { total, intact }.
   panes(test) {
@@ -241,9 +409,11 @@ export class RearLamps {
       const p = this.panes((m) => m === this.mat);
       pool = p.total ? p.intact / p.total : 1;
     }
-    this.spot.intensity = POOL.intensity * pool;
+    this.pool.i = POOL.intensity * pool;
     this.on.brake = brake;
-    const k = brake ? TAIL_ON : TAIL_IDLE;
+    const lights = input ? input.lights | 0 : 0; // [daynight] 0 off, 1 low, 2 high
+    if (lights !== this.on.lights || lights) this.setHead(lights); // (on: re-read each frame, a broken lens dims its beam)
+    const k = brake ? TAIL_ON : lights ? TAIL_LIT : TAIL_IDLE;
     if (this.L.tail) this.L.tail.emissiveIntensity = k;
     for (const m of this.tailMats) { if (m.emissive && m.emissive.getHex() === 0) m.emissive.set(0xff1a1a); m.emissiveIntensity = k; }
   }
@@ -255,7 +425,9 @@ export class RearLamps {
     return {
       reverse: this.on.reverse && rev.intact > 0, reverseLit: this.on.reverse ? rev.intact : 0, reverseLenses: this.lenses.length,
       brake: this.on.brake && tail.intact > 0, brakeLit: this.on.brake ? tail.intact : 0, tailPanes: tail.total,
-      pool: +this.spot.intensity.toFixed(2),
+      pool: +this.pool.i.toFixed(2),
+      lights: this.on.lights, headLenses: this.headLenses.length, beam: +this.beams[0].i.toFixed(2),
+      headLit: this.on.lights ? this.panes((m) => this.headMats.includes(m)).intact : 0, headPanes: this.panes((m) => this.headMats.includes(m)).total,
     };
   }
 }
