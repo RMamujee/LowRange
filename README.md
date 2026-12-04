@@ -37,7 +37,8 @@ Needs a desktop browser with a keyboard or a gamepad.</p>
   gearing, diffs and armour, saved per rig.
 - **Drivetrain you drive:** a manual gearbox, high and low range, 2WD / 4WD, front and rear lockers, an
   auto-clutch you can turn off (and stall), and on-board inflation to air down for rock and up for the road.
-- **Winch and recovery posts:** hook a tree, a big rock or a recovery post and winch yourself out.
+- **Winches and recovery posts:** a front and a rear winch on every rig: hook a tree, a big rock or a recovery
+  post ahead or behind and winch yourself out, forwards or backwards.
 - **Damage:** crumpling bodywork, broken glass and lamps, bent suspension, a holed radiator, a seized engine.
 - **Mud** that ruts and bogs you down, and stays on the truck until a ford washes it off.
 - **Backspace respawns** a repaired truck at the start of the crawl you began; **J** jumps to any spawn point.
@@ -90,6 +91,7 @@ Pick a map in the menu, or open it directly with `?map=park|crawl|jungle|desert|
 | I / C | start the engine / auto-clutch on or off |
 | K | winch: tap to pick an anchor, hold to hook up |
 | U / O / L | winch in / pay out / unhook |
+| ; | front / rear winch (the rear one picks anchors behind; with the line stowed) |
 | Backspace | respawn, repaired: the start of the crawl you began, else your last spawn |
 | Y | restart the trail (The Gauntlet: the stage) you are on |
 | J | spawn points |
@@ -155,7 +157,7 @@ Headless physics checks run in Node (rig ids are in `src/specs.js`), for example
 - `node test/brake.mjs`: braking distances
 - `node test/slopehold.mjs`: parked on slopes, every rig and surface, must not creep
 - `node test/winch.mjs`: the winch (the Pickup winched up the Chockstone Chimney, a truck winched out of Bog Run,
-  tension cap and stall, slack line, angled pull, clean-up)
+  tension cap and stall, slack line, angled pull, clean-up, the rear winch)
 - `node test/recovery_points.mjs`: recovery posts on every map
 - `node test/damage.mjs`, `node test/crash.mjs`, `node test/slowcrawl.mjs`: damage, crash scenarios on the real
   bodies, and no damage from slow crawling

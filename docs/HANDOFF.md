@@ -29,7 +29,7 @@ Work lands on `main` through feature branches; `git branch -a` shows any not mer
 | Backspace respawn | Back to the start of the crawl you started, else to your last spawn, fully repaired; no repair-in-place key any more. `src/respawn.js`. |
 | Garage | Tyres, tread, start pressure, lift, springs, damping, travel, engine, gearing, diffs, armour and paint, saved per rig. Body paint on the glTF bodies: `paintAssetBody` in `src/vehicle_view.js` recolours the body-colour texels of the model's paint texture (found from the model, any shade kept); wheel colour: `tintWheelRim`. Both write the swatch's sRGB bytes (a `THREE.Color` holds linear values). `CHROME=... PORT=... node test/garagepaint.mjs [outdir]`. |
 | Tyre pressure | On-board inflation while driving (`[` / `]`, T, the tyre board's Air- / Air+), one continuous effect on rock, mud, sand and at speed, tyre squash and bulge, bead popping, compressor / vent sound. |
-| Winch | Front winch on every rig, anchors (trees, big rocks, recovery posts), recovery posts derived for every map (wide corridors: per line), K / U / O / L and a HUD board, assisted runs. |
+| Winch | Front and rear winch on every rig (`;` swaps, one line at a time: see *Rear winch*), anchors (trees, big rocks, recovery posts), recovery posts derived for every map (wide corridors: per line), K / U / O / L and a HUD board, assisted runs. |
 | Sound | Synthesised engine (no whine), tyres by surface, scrub, scrape, winch motor, compressor and vent (`src/audio.js`). |
 | Lamps | Reverse lamps and brake lamps on every rig, glTF and procedural bodies (`src/art/lamps.js`). |
 | HUD | Pixel-art boards in the legibility restyle (body font, contrast colours), all in the pure layout `src/hud/layout.js`: cluster, engine, tyre, chassis, winch, minimap; big map with corridors. |
@@ -576,6 +576,28 @@ Getting stuck is gameplay now: hook a line to a tree, a big rock or a recovery p
 - `node test/recovery_points.mjs` (about 1.5 minutes, one process per map): every map yields posts; each passes its footprint check and an independent one (not in a rock hull, water, bog, tread, trunk or prop, not too steep); every crux has a post within reach, ahead and in sight; the named cruxes (Bog Run, Granite Steps, Widowmaker Falls, the Gauntlet's bog, ford and sections, Cobble Gully, Ember Stairs, Riverbed Run, Redwall Stairway, the race splash) are found and covered.
 - With the winch stowed the physics is bit-identical: `node test/trails.mjs lc70 400 green` prints exactly the same output before and after (Pinyon Two-Track 152/158 m, done in 137 s).
 
+## Rear winch (`src/winch/`, 2026-12-04)
+
+Owner ask: a rear winch on every rig, so a truck can pull itself out backwards or be anchored from behind.
+
+**What it is.** Every rig has a second winch on its rear bumper, the same as its front one (pull, line, speed and kind: the Cruiser and Pickup a 28 m bumper winch, the Rally Sedan a second compact one on its rear tow eye). `;` (Semicolon) swaps between them, or the board's third key (it names the other winch: Rear / Front). Only while the line in use is stowed: **one line out at a time** (chosen because the truck's `car.winch` is the one object `Vehicle.postPhysics`, the engine audio and the multiplayer code read; two lines at once would have touched all three). The choice is kept across respawns, repairs and rig changes; a rig with no `winch.rear` stays on its front winch and `;` says so. With the rear winch in use K offers anchors behind the truck (within 80 degrees of straight behind, scored as the front one is), and the toasts say behind / back towards. Spool in / out / release, the rated pull and stall, the crest, the rope, the hook and strap, the motor sound and assisted runs are the front winch's code unchanged, on a `Winch` built with `end 'rear'`.
+
+**Spec.** `winch.rear` in `src/specs.js`, its fields over the front's (`winchSpec(spec, mass, 'rear')` in `src/winch/winch.js`; the ws now also carries `end` and `aimZ`, -1 for the nose, +1 for the tail). Fairleads measured on the glTF bodies by casting rays from behind: Pickup `[0, -0.15, 2.74]` (rear bumper face z 2.73 at y -0.25..-0.05), Cruiser `[0, -0.1, 2.43]` (bumper face 2.42, under the spare wheel), Rally Sedan `[0, -0.2, 2.16]` (rear valance 2.15 at y -0.2).
+
+**HUD.** The winch board's title names the winch in use (Front, or Rear in the hot colour) instead of Winch / Compact; the stowed / aiming key row has Next, Hook and the other winch's name, and `K;` painted on the wood. Same board size, so the layout tests are untouched. Controls page, help board and README list `;`.
+
+**Look.** `WinchView.mount` puts a second drum and fairlead plate on the rear bumper (the same five small meshes turned to face back, no shadow). Static on the body: no per-frame work for an idle rear winch. The line is drawn from whichever winch is in use.
+
+**Gamepad.** None: the winch has no pad buttons at all, every standard button is taken, and L3 (the last free one) went to the headlights on the day / night branch.
+
+**Multiplayer, `PROTO` unchanged.** A snapshot from a truck whose line comes from its rear winch sets a new flag bit, `F.REAR` (64), in the flag byte; size and layout are as before. Older clients mask the flag byte with 63, so they read the same packet as a front line and draw the rear line from the truck's front (the only thing they get wrong). New clients draw it from the rear fairlead (`R.rl` in `session.js`). Hello / info carry `rear: true` (an older client ignores the field; `p.rear` here). Player-to-player winching from the rear winch works between new clients: the winching end hooks the other truck's nearer end as before, and the pulled end's `TowLink` aims at the winch truck's rear fairlead when the flag is set. An older client is not offered as an anchor while the rear winch is in use, because it would pull its truck towards our front fairlead, the far end of our truck. Rear pull = front pull, so the receiver's cap (from the front winch) still holds.
+
+**Files.** `src/winch/winch.js` (`winchSpec` end, `Winch(car, probe, end)`), `src/winch/controller.js` (`pair`, `end`, `swap()`, `winchSwap` action, `Semicolon`, `info().end / .rear`, `assist` reads both), `src/winch/anchors.js` (`ws.aimZ`), `src/winch/view.js` (rear drum), `src/winch/board.js`, `src/winch/index.js` (the controls row), `src/specs.js` (`winch.rear` per rig), `src/net/protocol.js` (`F.REAR`, `FLAG_BITS`, hello `rear`), `src/net/room.js` (hello `rear`, `p.rear`), `src/net/sample.js`, `src/net/session.js` (`R.rl`, the flag in the line drawing and the pulled end, the anchor filter). `src/main.js` and `src/vehicle.js` are not edited.
+
+**Tests.** `node test/winch.mjs` part G: rear fairlead at the tail of every rig, as strong as the front, the front ws reading its spec as before; `;` swaps, refused while hooked; with one post 15 m ahead and one 15 m behind, the front winch is offered only the one ahead and the rear only the one behind; hold K hooks the rear line, held U winches the Cruiser backwards in neutral (load capped, PULLING, the motor state runs, the run marked assisted); L unhooks; a respawned truck keeps the rear winch; a rig with no rear winch; a stowed rear winch in use bit-identical to no winch. Parts A-F unchanged (D still bit-identical). `node test/net_protocol.mjs` part 6: the REAR flag round trips at the same size, an older decoder's mask reads it as a front line, the hello field (older hello: false; only `true` counts); the fuzz now allows flag bit 64. `CHROME=... PORT=... node test/rearwinch_browser.mjs`: in the game, `;` and the board key swap, the board title, anchors behind, no console errors.
+
+**Not verified.** Playtesting by people; the rear line on another player's screen and rear player-to-player winching in a real two-browser room (`net_browser.mjs` covers the front only; the flag and the cap are covered headless); how the rear drum looks at each pixel size.
+
 ## Engine, tyre and winch sound (`src/audio.js`)
 
 User ask: heavier, deeper engine sound and no whine; better tyre sound.
@@ -882,6 +904,14 @@ Everything a human still has to try, in one place. The automated tests cover the
 - [ ] The winch board in small windows and at 125 / 150% display scaling (covered by `test/hudlayout.mjs` and `test/hudfit.mjs` since the integration pass; check it by eye).
 - [ ] Assisted runs: finish a trail, a Gauntlet run, a side course and a race lap with a winch pull: the toast says assisted, the unassisted best is unchanged, the assisted best survives a reload (Gauntlet, courses, race).
 - [ ] Frame rate while aiming in the dense jungle (each refresh casts rays for up to 16 anchors, 4 times a second).
+
+### Rear winch
+
+- [ ] Each rig: `;` and the board's Rear / Front key swap winches; the title reads Front / Rear; refused with a toast while a line is out.
+- [ ] Rear winch: K offers anchors behind; winch yourself out backwards from a bog or off a ledge you drove down; the line leaves from the rear bumper, not through the body.
+- [ ] The rear drum on each rig, glTF and procedural bodies: sits in the bumper, not floating or buried; at each Pixel size.
+- [ ] Multiplayer between two new builds: the other player sees your rear line from your truck's rear; winching another player from the rear winch.
+- [ ] Mixed room (one player on an older build): the old build draws your rear line from your truck's front (known); your rear winch does not offer the old player's truck.
 
 ### Sound (listen)
 
