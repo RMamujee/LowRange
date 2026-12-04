@@ -15,6 +15,10 @@ export const RAMP = {
   road:   [0xe2c48c, 0xd2ac6e, 0xb69058, 0x8e6f45], // comfort: a step down from the first f2ce86 ramp, still the palest path
   tarmac: [0x6a645a, 0x4f4a43, 0x3b3732, 0x2a2724],
   water:  [0x9fdcec, 0x5bb0cc, 0x3c88aa, 0x2a6488],
+  // [snow] snow and ice (MAT.SNOW, MAT.ICE: the snow map's ground tiles): a cool white, never pure
+  // white (calm against the sky), and grey-blue clear ice
+  snow:   [0xf2f5f8, 0xdfe6ee, 0xc2cedb, 0x9eaec2],
+  ice:    [0xcfe6f0, 0xa9cede, 0x86b2c8, 0x6390ac],
 };
 export const FLOWERS = [0xf7a8c4, 0xfff4e6, 0xffd95a];
 export const OUTLINE = 0x2a1a14;

@@ -89,7 +89,7 @@ const SUN_DIR = new THREE.Vector3(-0.45, 0.8, 0.35).normalize();
 // buildDressing(trees, { scene, camera, sun }), buildMarkers(scene), update(camera, t, car, dt) (which may
 // return a tow { x, z, yaw, msg }), clear() (a fresh attempt: start, restart, teleport). Coralume Island above; [desert] Sunfall Basin (src/desert/view.js):
 // desert dressing, sky and light, dune shading, sand tyre marks. Loaded only on their own map.
-const MAP_VIEWS = { jungle: () => import('./art/jungle/view.js'), desert: () => import('./desert/view.js') };
+const MAP_VIEWS = { jungle: () => import('./art/jungle/view.js'), desert: () => import('./desert/view.js'), snow: () => import('./snow/view.js') }; // [snow] Brimfrost Valley: src/snow/view.js
 const mapView = MAP_VIEWS[MAP_ID] ? await MAP_VIEWS[MAP_ID]() : null;
 scene.add(mapView?.buildTerrain ? mapView.buildTerrain(scene, camera) : buildTerrainMesh());
 const mudView = new MudView(scene, terrain.mud); // [tyre fx] ruts drawn over the bogs (src/fx/mud_view.js)
@@ -235,7 +235,7 @@ const buildKey = (s) => s.id + JSON.stringify(s.build);
 
 function spawn(i, opts) {
   if (car) { car.destroy(); view.dispose(); }
-  terrain.mud.clear(); // [mud] a fresh truck at the trailhead: unrutted bogs
+  terrain.mud.clear(); terrain.snow?.clear(); // [mud] [snow] a fresh truck at the trailhead: unrutted bogs
   mapView?.clear?.(); // [map views] and the map's own ground marks (the desert's sand tyre marks)
   dropLater();
   spec = builtSpec(i);
@@ -291,7 +291,7 @@ function recover() {
   if (!car) return;
   const T = plan.target();
   if (T.kind === 'spawn') { spawnAt(T.sp ?? lastSpawn, 'back'); return; }
-  terrain.mud.clear(); // [mud] a fresh attempt: unrutted bogs
+  terrain.mud.clear(); terrain.snow?.clear(); // [mud] [snow] a fresh attempt: unrutted bogs
   mapView?.clear?.(); // [map views]
   respawnFresh(T.x, T.z, T.yaw, liftFor(T, spec));
   settleAfterTeleport();
@@ -307,7 +307,7 @@ function recover() {
 // Y: restart the trail you're on from its start.
 function restartTrail() {
   if (!car) return;
-  terrain.mud.clear(); // [mud] a restart (trail, Gauntlet stage, race) gets fresh, unrutted bogs
+  terrain.mud.clear(); terrain.snow?.clear(); // [mud] [snow] a restart (trail, Gauntlet stage, race) gets fresh, unrutted bogs
   mapView?.clear?.(); // [map views]
   if (isRace) { raceRestart(); return; }
   if (courses) { // [crawl] back to the gate of the stage / section you're in (the start before the second)
@@ -388,7 +388,7 @@ let camSnap = false;                     // next camera update jumps behind the 
 // placement, neither remembered nor a new spawn for Backspace (the crawl you started is kept)
 function spawnAt(sp, how = '') {
   if (!car || !sp) return;
-  terrain.mud.clear(); // [mud] a teleport is a fresh attempt: unrutted bogs
+  terrain.mud.clear(); terrain.snow?.clear(); // [mud] [snow] a teleport is a fresh attempt: unrutted bogs
   mapView?.clear?.(); // [map views]
   respawnFresh(sp.x, sp.z, sp.yaw, liftFor(sp, spec));
   settleAfterTeleport();
@@ -750,6 +750,7 @@ const MAP_TAGS = {
   race: `${TRACK ? TRACK.name : 'Dust Bowl Circuit'}: 1.3 km of graded dirt with banked turns, whoops, a tabletop, a step-up, a rock garden and a splash. Set a best lap for every rig.`,
   crawl: 'The Gauntlet: one 780 m rock trail in 12 stages that only gets harder, from a gentle two-track to the Chockstone Chimney. A physics and driving test course, with a bypass track and split times, plus three side courses: Broken Slab, Camber Ridge and Cobble Gully.', // [crawl]
   desert: 'Sunfall Basin: an open desert. A dune sea (air down, keep your momentum), fast dirt tracks and a dry lake, and six rated rock crawls on slickrock, a slot canyon, a mesa stairway, a sandstone reef and granite domes.', // [desert]
+  snow: 'Brimfrost Valley: a snowbound valley. Plowed roads, an ice road across a frozen lake, deep drifts to plough and pack, and four rated crawls on snow and ice: a buried rock garden, a frozen creek bed, a wind-slab traverse and an iced stair. Air down in the powder; studded tyres in the garage grip the ice.', // [snow]
   jungle: 'Coralume Island: a jungle volcano in open sea. Paved coast and mountain roads, dirt tracks through the trees, sand beaches and surf, and six rated crawls, three of them double blacks, from the coast up to the crater rim.', // [jungle]
 };
 let selectedMap = MAP_ID;

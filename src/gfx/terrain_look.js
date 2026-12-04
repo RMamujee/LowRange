@@ -50,7 +50,7 @@ function blurField(src, N1, radius, passes) {
 // Distance in cells (chamfer) from every grid vertex to the nearest vertex gameplay owns.
 function pathDistance({ GRID, RES, MAT }) {
   const N1 = RES + 1, d = new Float32Array(N1 * N1);
-  const owned = new Set([MAT.ROAD, MAT.TARMAC, MAT.MUD, MAT.SAND, MAT.WATER]);
+  const owned = new Set([MAT.ROAD, MAT.TARMAC, MAT.MUD, MAT.SAND, MAT.WATER, MAT.SNOW, MAT.ICE]); // [snow] snow and ice: shown as they drive
   for (let i = 0; i < d.length; i++) d[i] = GRID.path[i] >= 0 || owned.has(GRID.mat[i]) ? 0 : 1e9;
   const D = 1.4142;
   for (let ix = 0; ix < N1; ix++) for (let iz = 0; iz < N1; iz++) {

@@ -75,11 +75,15 @@ export class MudCoat {
     MUD_COAT.uMudTyre.value = tm;
     MUD_COAT.uMudBody.value = fx.bodyMud;
     const dry = Math.min(0.75, fx.mudAge / 90);
-    MUD_COAT.uMudCol.value.set(RAMP.mud[2]).lerp(_dried.set(RAMP.mud[0]), dry);
+    MUD_COAT.uMudCol.value.set(COAT.fresh).lerp(_dried.set(COAT.dried), dry);
     MUD_COAT.uMudInv.value.copy(view.body.matrixWorld).invert();
   }
 }
 const _dried = new THREE.Color();
+// [snow] the coat's colours, fresh and dried; a map can give its own (the snow map: caked snow, white
+// going a little grey) with coatLook, before the first frame
+const COAT = { fresh: RAMP.mud[2], dried: RAMP.mud[0] };
+export function coatLook(fresh, dried) { COAT.fresh = fresh; COAT.dried = dried; }
 
 // the coat's chassis-local height at no mud and its rise at full, for a spec (into a Vector2)
 export const mudLine = (s, out) => out.set(s.axleY - s.tire.radius * 0.35, s.tire.radius * 1.5 + 0.2);
@@ -111,4 +115,4 @@ export function mudUniforms() {
   return { uMudBody: { value: 0 }, uMudTyre: { value: 0 }, uMudCol: { value: new THREE.Color(RAMP.mud[2]) }, uMudLine: { value: new THREE.Vector2(-0.6, 1) }, uMudInv: { value: new THREE.Matrix4() } };
 }
 // the coat's colour for a dryness (0: fresh, wet and dark .. 0.75: dried pale), as MudCoat.update sets it
-export const mudColour = (dry, out) => out.set(RAMP.mud[2]).lerp(_dried.set(RAMP.mud[0]), dry);
+export const mudColour = (dry, out) => out.set(COAT.fresh).lerp(_dried.set(COAT.dried), dry);

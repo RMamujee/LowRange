@@ -153,8 +153,30 @@ const DRAW = {
       for (let i = 0; i < n; i++) { t.set(x, y - 1, K[0]); t.set(x, y, K[3]); x += dx; if (R() < 0.45) y += 1; }
     }
   },
+  // 10 snow [snow]: soft wind-blown tone areas and a few sastrugi lines (lit lip, shaded hollow)
+  snow(t, R) {
+    const S = RAMP.snow;
+    t.fill(S[1]);
+    t.patches(S, 2, 101, -0.35, 0.4, half(S[1], S[2]), S[0], 0.02);
+    for (let k = 0; k < 7; k++) {
+      let x = Math.floor(R() * TILE), y = Math.floor(R() * TILE);
+      const n = 8 + Math.floor(R() * 14);
+      for (let i = 0; i < n; i++) { t.set(x, y - 1, S[0]); t.set(x, y, S[2]); x += 1; if (R() < 0.25) y += R() < 0.5 ? 1 : -1; }
+    }
+  },
+  // 11 ice [snow]: clear grey-blue with long pale cracks and a few frosted patches
+  ice(t, R) {
+    const I = RAMP.ice;
+    t.fill(I[1]);
+    t.patches(I, 2, 111, -0.4, 0.5, I[2], half(I[0], I[1]), 0.02);
+    for (let k = 0; k < 5; k++) {
+      let x = Math.floor(R() * TILE), y = Math.floor(R() * TILE), dy = R() < 0.5 ? 1 : -1;
+      const n = 20 + Math.floor(R() * 30);
+      for (let i = 0; i < n; i++) { t.set(x, y, I[0]); x += 1; if (R() < 0.45) y += dy; if (R() < 0.08) dy = -dy; }
+    }
+  },
 };
-export const LAYERS = ['grass', 'dirt', 'rock', 'mud', 'sand', 'gravel', 'road', 'tarmac', 'water', 'boulder']; // = MAT order, then extras
+export const LAYERS = ['grass', 'dirt', 'rock', 'mud', 'sand', 'gravel', 'road', 'tarmac', 'water', 'boulder', 'snow', 'ice']; // = MAT order, then extras (boulder sits at 9, MAT.WOOD, which no ground uses; snow 10, ice 11 = MAT.SNOW, MAT.ICE)
 export const LAYER_BOULDER = 9;
 
 // Every layer is stored at LEVELS detail levels, each a full 128 x 128 tile, as consecutive array
