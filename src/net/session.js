@@ -49,9 +49,9 @@ export function createSession(ctx) {
     const car = ctx.getCar();
     if (!car) return null;
     const s = car.spec, b = s.build || {};
-    const key = s.id + JSON.stringify([b.tyreSize, b.lift, b.travel, b.paint, b.rim]);
+    const key = s.id + JSON.stringify([b.tyreSize, b.lift, b.travel, b.paint, b.rim, !!b.studs]);
     if (key !== S.carKey) { S.carKey = key; S.cfg = (S.cfg + 1) & 255; }
-    return { id: s.id, cfg: S.cfg, tyreSize: b.tyreSize | 0, lift: b.lift | 0, travel: b.travel === 'long' ? 'long' : 'stock', paint: b.paint ?? null, rim: b.rim ?? null };
+    return { id: s.id, cfg: S.cfg, tyreSize: b.tyreSize | 0, lift: b.lift | 0, travel: b.travel === 'long' ? 'long' : 'stock', paint: b.paint ?? null, rim: b.rim ?? null, ...(b.studs ? { studs: true } : {}) }; // [snow] studs: sent only when fitted (an older client drops the field and draws plain tyres)
   }
   // the local truck's mud as drawn (main.js getMud), in the wire form (hello / info carry the current levels)
   function myMud() {
@@ -76,7 +76,7 @@ export function createSession(ctx) {
   function specOf(car) {
     const base = VEHICLES.find((v) => v.id === car.id);
     if (!base) return null;
-    return applyBuild(base, sanitizeBuild(base, { tyreSize: car.tyreSize, lift: car.lift, travel: car.travel, paint: car.paint, rim: car.rim }));
+    return applyBuild(base, sanitizeBuild(base, { tyreSize: car.tyreSize, lift: car.lift, travel: car.travel, paint: car.paint, rim: car.rim, studs: car.studs === true }));
   }
   function colorOf(id) { if (!S.colors.has(id)) S.colors.set(id, PLAYER_COLORS[S.nextColor++ % PLAYER_COLORS.length]); return S.colors.get(id); }
 

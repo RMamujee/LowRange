@@ -150,7 +150,7 @@ export function decodeState(bytes, out) {
 
 // ---------------------------------------------------------------- room messages
 export const MSG_MAX_BYTES = 2048;   // a JSON room message larger than this is dropped
-const MAPS_OK = new Set(['park', 'race', 'crawl', 'jungle', 'desert']);
+const MAPS_OK = new Set(['park', 'race', 'crawl', 'jungle', 'desert', 'snow']); // [snow] Brimfrost Valley (an older client shows a player there as on no map it knows)
 const TOW_OPS = new Set(['ask', 'ok', 'no', 'hooked', 'unhook', 'release', 'cancel']);
 const ENDS = new Set(['front', 'rear']);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -179,6 +179,7 @@ function checkCar(c, ids) {
   const out = { id: c.id, cfg: int(c.cfg, 0, 255) ?? 0, tyreSize: int(c.tyreSize, 0, 4) ?? 0, lift: int(c.lift, 0, 4) ?? 0, travel: c.travel === 'long' ? 'long' : 'stock', paint: null, rim: null };
   if (own(c, 'paint') && c.paint !== null) out.paint = int(c.paint, 0, 0xffffff);
   if (own(c, 'rim') && c.rim !== null) out.rim = int(c.rim, 0, 0xffffff);
+  if (c.studs === true) out.studs = true; // [snow] studded tyres (only a literal true; anything else: none)
   return out;
 }
 

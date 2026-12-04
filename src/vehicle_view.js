@@ -656,6 +656,19 @@ function buildWheel(spec) {
   }
   const lugMesh = new THREE.Mesh(mergeGeometries(lugs), rubber);
   lugMesh.castShadow = true;
+  if (t.studs) { // [snow] studded tyres (garage): two steel studs proud of every lug's face
+    const studs = [], top = t.radius * (0.955 + 0.045 * lug[1]);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      for (const side of [-1, 1]) for (const o of [-0.12, 0.12]) {
+        const st = new THREE.BoxGeometry(0.026, 0.02, 0.026);
+        st.translate(side * t.width * 0.26 + o * t.width, top + 0.004, (i % 2 ? 0.03 : -0.03) * side);
+        st.rotateX(a + (side > 0 ? 0.08 : 0));
+        studs.push(st);
+      }
+    }
+    g.add(new THREE.Mesh(mergeGeometries(studs), std(0xd9dee4, { metalness: 0.7, roughness: 0.3 })));
+  }
   const rimMat = std(spec.rimColor ?? RIM[spec.body] ?? 0x9aa0a6, { metalness: 0.3, roughness: 0.4 });
   const rimR = t.radius * (spec.body === 'wrx' ? 0.62 : 0.56);
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, t.width * 1.02, 12), rimMat);

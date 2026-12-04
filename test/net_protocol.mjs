@@ -10,6 +10,8 @@
 //   node test/net_protocol.mjs
 import { newSnap, encodeState, decodeState, STATE_BYTES, STATE_BYTES_HOOKED, F, checkMsg, cleanText, cleanName, PROTO, MAX_PEERS, Bucket, newRoomCode, parseRoomCode, ROOM_LEN, MSG_MAX_BYTES, mudWire, checkMud } from '../src/net/protocol.js';
 import { Room, ROOM } from '../src/net/room.js';
+import { VEHICLES } from '../src/specs.js';
+import { applyBuild, sanitizeBuild } from '../src/garage.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -110,7 +112,7 @@ for (const m of hostile) {
   if ('time' in r && !(Number.isFinite(r.time) && r.time > 0 && r.time <= 86400)) mBad++;
   if ('cap' in r && !(Number.isFinite(r.cap) && r.cap <= 2e5)) mBad++;
   if (r.car && (!IDS.has(r.car.id) || !(r.car.cfg >= 0 && r.car.cfg <= 255) || (r.car.paint !== null && !Number.isInteger(r.car.paint)) || (r.car.rim !== null && !Number.isInteger(r.car.rim)))) mBad++;
-  if (r.map != null && !['park', 'race', 'crawl', 'jungle', 'desert'].includes(r.map)) mBad++;
+  if (r.map != null && !['park', 'race', 'crawl', 'jungle', 'desert', 'snow'].includes(r.map)) mBad++;
   if ('target' in r && r.target !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(r.target)) mBad++;
 }
 check(mThrew === 0 && mBad === 0, `hostile room messages: none throws, every one let through is clean (${mThrew} threw, ${mBad} unclean)`);
@@ -120,6 +122,15 @@ check(mThrew === 0 && mBad === 0, `hostile room messages: none throws, every one
   check(r && r.name === 'bBob/b the man' && r.car.id === 'lc70', `a name is stripped of markup characters and controls (${JSON.stringify(r?.name)})`);
   check(checkMsg({ t: 'hello', v: PROTO, name: 'x', car: { id: 'tank' } }, IDS)?.car === null, 'an unknown rig id gives no car (nothing is drawn)');
   check(checkMsg({ t: 'hello', v: PROTO + 1, name: 'x' }, IDS)?.name === undefined, 'another version: only the version number is read');
+  // [snow] studded tyres and the snow map in a look; anything but a literal true is no studs
+  const st = checkMsg({ t: 'hello', v: PROTO, name: 'x', map: 'snow', car: { id: 'lc70', cfg: 1, studs: true } }, IDS);
+  check(st?.car?.studs === true && st.map === 'snow', `studs: true and map 'snow' are kept (${JSON.stringify(st?.car)}, ${st?.map})`);
+  check(['yes', 1, {}, null].every((v) => checkMsg({ t: 'hello', v: PROTO, name: 'x', car: { id: 'lc70', studs: v } }, IDS)?.car?.studs === undefined), 'studs that are not literally true are dropped');
+  {
+    const base = VEHICLES.find((v) => v.id === 'lc70');
+    const on = applyBuild(base, sanitizeBuild(base, { studs: true })), off = applyBuild(base, sanitizeBuild(base, { studs: 'x' }));
+    check(on.tire.studs === true && !off.tire.studs, 'sanitizeBuild keeps studs: true and drops a bad value (an older build without the key: plain tyres)');
+  }
   check(({}).polluted === undefined, 'no prototype pollution');
   let fz = 0, fzBad = 0;
   for (let k = 0; k < 20000; k++) {

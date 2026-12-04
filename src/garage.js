@@ -16,6 +16,17 @@ export const TREADS = {
     grip: { ROCK: [1.15, 1], GRAVEL: [1.02, 1], ROAD: [1.02, 1.1], MUD: [0.9, 1.05], SAND: [0.95, 1.05], GRASS: [0.97, 1] } },
 };
 
+// [snow] Studded tyres: carbide pins through the tread, fitted to whichever tread is chosen. They bite
+// into ice (rolling grip 0.12 -> 0.34, sliding 0.07 -> 0.27: Vehicle.tyreGrip) and help a little on
+// packed snow; on bare rock and pavement the pins stand proud of the rubber and cost some grip.
+export const STUDS = { ICE: [2.8, 1.05], SNOW: [1.12, 1.02], ROCK: [0.94, 1], TARMAC: [0.93, 1.04], ROAD: [0.97, 1.02], GRAVEL: [1.02, 1] };
+// a tread's per-surface [mu, rr] multipliers with studs on top
+export function studGrip(grip) {
+  const out = { ...grip };
+  for (const [k, [m, r]] of Object.entries(STUDS)) { const [m0, r0] = out[k] || [1, 1]; out[k] = [m0 * m, r0 * r]; }
+  return out;
+}
+
 export const PAINTS = [0xb33a2b, 0xe46a1e, 0xe8a020, 0xd9c84a, 0x6b7a3a, 0x3c6e3a, 0x3f7f8f, 0x1f4fa8, 0x7a2e8c, 0xe9e4d4, 0xc9c2b0, 0xd2d4d8, 0x5a5d62, 0x232427];
 export const RIMS = [0x232427, 0x9aa0a6, 0x8f7550, 0xc9a43a, 0xc03020, 0xe9e4d4];
 
@@ -43,7 +54,7 @@ const inches = (r) => Math.round((r * 2) / IN);
 
 export function defaultBuild(base) {
   return {
-    tyreSize: 0, tread: 'at', psi: psiSpec(base).road, // [tyre pressure] starting pressure
+    tyreSize: 0, tread: 'at', studs: false, psi: psiSpec(base).road, // [tyre pressure] starting pressure; [snow] studs
     lift: 0, springs: 'stock', damping: 'stock', travel: 'stock',
     engine: 'stock', turbo: false,
     final: base.final, low: base.ranges.low || 0,
@@ -78,6 +89,7 @@ export function buildOptions(base) {
     { id: 'tyres', label: 'Tyres', items: [
       { key: 'tyreSize', label: 'Size', choices: Array.from({ length: maxTyre(base) + 1 }, (_, k) => ({ value: k, label: `${inches(base.tire.radius + k * IN)}"${k ? '' : ' (stock)'}`, note: k ? 'Taller tyres: more clearance, taller effective gearing, more unsprung weight' : 'Stock size' })) },
       { key: 'tread', label: 'Tread', choices: Object.entries(TREADS).map(([v, t]) => ({ value: v, label: t.name + st(v, 'at'), note: t.note })) },
+      { key: 'studs', label: 'Studs', choices: [{ value: false, label: 'None (stock)', note: 'Plain rubber' }, { value: true, label: 'Studded', note: 'Ice grip x2.8 (sliding x3.7), packed snow +12%; rock -6%, tarmac -7%, louder on hard ground' }] }, // [snow]
       { key: 'psi', label: 'Start pressure', choices: psiChoices(base) }, // [tyre pressure]
     ] },
     { id: 'susp', label: 'Suspension', items: [
@@ -139,6 +151,7 @@ export function applyBuild(base, build) {
   t.tread = b.tread;
   t.psiStart = b.psi; // [tyre pressure] where a drive starts (until the live pressure is saved)
   if (Object.keys(TREADS[b.tread].grip).length) t.grip = TREADS[b.tread].grip;
+  if (b.studs) { t.studs = true; t.grip = studGrip(TREADS[b.tread].grip); } // [snow]
 
   // suspension
   s.axleY = base.axleY - LIFTS[b.lift];
@@ -211,7 +224,7 @@ export function stats(spec) {
     clearance: Math.min(belly, ...diffs),
     belly,
     tyreIn: (R * 2) / IN,
-    tread: TREADS[spec.tire.tread || 'at'].name,
+    tread: TREADS[spec.tire.tread || 'at'].name + (spec.tire.studs ? ', studded' : ''),
     travel: s.bump + s.droop,
     flexDeg: ind.every(Boolean) ? 0 : (s.articulation * 180) / Math.PI,
     lockers: [spec.lockers.front && 'F', spec.lockers.rear && 'R'].filter(Boolean).join('+') || 'none',
