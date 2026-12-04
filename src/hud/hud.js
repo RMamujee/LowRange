@@ -306,6 +306,20 @@ export function createHud({ action, camera, isRace, mapId, mapName, trees, scene
     drawMinimap(g, 4, 4, MINI_S, { bases, p, heading, waypoints: waypoints.list, raceCp: isRace && S.race && S.race.racing ? CHECKPOINTS[S.race.next] : S.game.guide?.target ?? null, t: clock }); // [crawl] ring the next gate
     // compass N
     rect(g, 6, 6, 9, 11, P.ol); rect(g, 7, 7, 7, 9, P.paper); text(g, 'N', 11, 8, P.textWarn, { align: 'center' });
+    // [daynight] time of day plate, top right of the map: a sun or moon, the clock, and a lamp when
+    // the headlights are on (two beam lines on high beam)
+    if (S.sky) {
+      const s = S.sky.clockText, day = S.sky.dark < 0.5, lit = S.input?.lights | 0;
+      const tw = measure(s), w = tw + 13 + (lit ? 8 : 0), x = 4 + MINI_S - 2 - w, y = 6;
+      rect(g, x, y, w, 11, P.ol); rect(g, x + 1, y + 1, w - 2, 9, P.paper);
+      if (day) { rect(g, x + 3, y + 3, 5, 5, P.textHot); } else { rect(g, x + 3, y + 3, 5, 5, P.text2); rect(g, x + 5, y + 2, 4, 4, P.paper); }
+      text(g, s, x + 10, y + 2, P.text);
+      if (lit) {
+        const lx = x + 12 + tw;
+        rect(g, lx, y + 3, 3, 5, P.textHot);
+        rect(g, lx + 4, y + 4, 2, 1, P.textHot); if (lit === 2) rect(g, lx + 4, y + 6, 2, 1, P.textHot);
+      }
+    }
     // plaque
     const PW = mini.w - 8, PH = mini.h - PLAQUE_Y - 3;
     paper(g, 4, PLAQUE_Y, PW, PH, 11);
