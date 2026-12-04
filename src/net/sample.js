@@ -22,7 +22,7 @@ export function qrotInto(q, px, py, pz, out) {
 const _r = { x: 0, y: 0, z: 0, w: 1 }, _v = { x: 0, y: 0, z: 0 }, _ci = { x: 0, y: 0, z: 0, w: 1 };
 
 // car: a Vehicle; s: a newSnap() (filled in); extra: { cfg, seq, time, brake, reverse, running, inRun,
-// line: null | { anchor {x,y,z}, L, taut } }
+// line: null | { anchor {x,y,z}, L, taut, rear (from the rear winch) } }
 export function sampleTruck(car, s, extra) {
   const c = car.chassis, p = c.translation(), q = c.rotation(), lv = c.linvel(), av = c.angvel();
   s.cfg = extra.cfg | 0; s.seq = extra.seq | 0; s.time = extra.time;
@@ -49,7 +49,7 @@ export function sampleTruck(car, s, extra) {
   if (extra.reverse) f |= F.REVERSE;
   if (extra.running) f |= F.RUNNING;
   if (extra.inRun) f |= F.IN_RUN;
-  if (extra.line) { f |= F.HOOKED; if (extra.line.taut) f |= F.TAUT; s.anchor.x = extra.line.anchor.x; s.anchor.y = extra.line.anchor.y; s.anchor.z = extra.line.anchor.z; s.line = extra.line.L; }
+  if (extra.line) { f |= F.HOOKED; if (extra.line.taut) f |= F.TAUT; if (extra.line.rear) f |= F.REAR; s.anchor.x = extra.line.anchor.x; s.anchor.y = extra.line.anchor.y; s.anchor.z = extra.line.anchor.z; s.line = extra.line.L; }
   else { s.anchor.x = s.anchor.y = s.anchor.z = 0; s.line = 0; }
   s.flags = f;
   return s;

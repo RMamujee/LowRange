@@ -25,7 +25,11 @@ export const T_STATE = 1;
 const BASE = 1 + 1 + 2 + 4 + 12 + 7 + 6 + 6 + 4 * 10 + 2 * 2 + 1; // 84
 export const STATE_BYTES = BASE;
 export const STATE_BYTES_HOOKED = BASE + 12 + 2;
-export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32 };
+export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32, REAR: 64 };
+// REAR (added after PROTO 1 shipped): the line comes out of the sender's rear winch. Same size, same
+// version: an older client masks its flags with 63, so it never sees the bit and draws the line from the
+// front as before. The flag byte's top bit is still unused.
+const FLAG_BITS = 127;
 
 const POS_LIM = 1000;            // m: every map is well inside this
 const V_LIM = 100;               // m/s
@@ -103,7 +107,7 @@ export function encodeState(s, buf) {
     dv.setUint16(o, Math.round((sp / (2 * Math.PI)) * 65536) & 0xffff, true); o += 2;
   }
   for (let a = 0; a < 2; a++) { dv.setInt16(o, i16(clamp(fin(s.roll[a]), -ANG_LIM, ANG_LIM), 10000), true); o += 2; }
-  dv.setUint8(o, s.flags & 63); o += 1;
+  dv.setUint8(o, s.flags & FLAG_BITS); o += 1;
   if (hooked) {
     for (const k of XYZ) { dv.setInt32(o, Math.round(clamp(fin(s.anchor[k]), -POS_LIM, POS_LIM) * 1000), true); o += 4; }
     dv.setUint16(o, Math.round(clamp(fin(s.line), 0, LINE_LIM) * 100), true); o += 2;
@@ -137,7 +141,7 @@ export function decodeState(bytes, out) {
     out.spin[i] = (dv.getUint16(o, true) / 65536) * 2 * Math.PI; o += 2;
   }
   for (let a = 0; a < 2; a++) { out.roll[a] = clamp(dv.getInt16(o, true) / 10000, -ANG_LIM, ANG_LIM); o += 2; }
-  out.flags = dv.getUint8(o) & 63; o += 1;
+  out.flags = dv.getUint8(o) & FLAG_BITS; o += 1;
   const hooked = !!(out.flags & F.HOOKED);
   if (hooked !== (n === STATE_BYTES_HOOKED)) return false;
   if (hooked) {
@@ -218,7 +222,8 @@ export function checkMsg(raw, ids = new Set()) {
       if (v === null) return null;
       if (v !== PROTO) return { t, v }; // another version: only its version number is read
       const map = typeof m.map === 'string' && MAPS_OK.has(m.map) ? m.map : null;
-      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud) };
+      // rear: the sender's game knows the REAR snapshot flag (an older client sends no such field)
+      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud), rear: m.rear === true };
     }
     case 'full': case 'bye': return { t };
     case 'bad': return { t, v: int(m.v, 0, 1e6) ?? 0 };

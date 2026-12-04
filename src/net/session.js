@@ -11,7 +11,8 @@ import { Room } from './room.js';
 import { newSnap, encodeState, STATE_BYTES_HOOKED, F, cleanName, parseRoomCode, newRoomCode, mudWire } from './protocol.js';
 import { newSample } from './interp.js';
 import { sampleTruck, pointOn } from './sample.js';
-import { TowLink, movingAnchor, setAnchor, hookLocal, nearEnd, ratedPull, TOW } from './tow.js';
+import { TowLink, movingAnchor, setAnchor, hookLocal, nearEnd, ratedPull, rigMass, TOW } from './tow.js';
+import { winchSpec } from '../winch/winch.js';
 import { RemoteTruck, RopeLine, PLAYER_COLORS, newFrustum, viewFrustum } from './remote_view.js';
 import { NetUi } from './ui.js';
 import { VEHICLES } from '../specs.js';
@@ -256,6 +257,7 @@ export function createSession(ctx) {
       R.view.setName(p.name);
       R.view.setMud(p.mud, true); // a truck drawn for the first time (a late join, a new rig) shows its mud as it is
       R.fl = hookLocal(spec, 'front');
+      R.rl = winchSpec(spec, rigMass(spec), 'rear')?.fl ?? R.fl; // [winch] its rear winch's fairlead (a line with the REAR flag)
       p.buf.radius = spec.tire.radius;
     }
     R.rec.label = `${p.name}'s truck`;
@@ -270,7 +272,10 @@ export function createSession(ctx) {
   const dynList = [];
   function dynamicAnchors() {
     dynList.length = 0;
-    for (const R of S.remotes.values()) if (R.shown && R.view && S.room?.peers.get(R.id)?.state === 'ok') dynList.push(R.rec);
+    // [winch] from our rear winch only a player whose game reads the REAR flag: an older one would pull its
+    // truck towards our front fairlead, the far end of our truck from the line
+    const rear = ctx.winch?.ctl?.w?.ws.end === 'rear';
+    for (const R of S.remotes.values()) { const p = S.room?.peers.get(R.id); if (R.shown && R.view && p?.state === 'ok' && (!rear || p.rear)) dynList.push(R.rec); }
     return dynList;
   }
 
@@ -381,7 +386,7 @@ export function createSession(ctx) {
       else if (car !== t.car) { S.room.send({ t: 'tow', op: 'release' }, t.id); dropTow(null); }
       else {
         const hooked = (R.phys.flags & F.HOOKED) && p.line?.target === S.room.selfId;
-        pointOn(R.phys, R.fl, R.P, R.V);
+        pointOn(R.phys, (R.phys.flags & F.REAR) ? R.rl : R.fl, R.P, R.V); // [winch] their rear winch: the line runs to its fairlead
         t.link.setTarget(R.P, R.V, R.phys.line, R.phys.lineRate, t.cap, !!hooked && R.shown && R.phys.stale < TOW.STALE, dt);
         if (t.link.broken()) releaseTow();
       }
@@ -393,7 +398,7 @@ export function createSession(ctx) {
       const p = S.room?.peers.get(R.id);
       let a = null, b = null;
       if (p && R.shown && (R.sample.flags & F.HOOKED)) {
-        a = pointOn(R.sample, R.fl, R.Q);
+        a = pointOn(R.sample, (R.sample.flags & F.REAR) ? R.rl : R.fl, R.Q); // [winch] from the rear winch when the flag says so
         const tg = p.line?.target;
         if (tg && tg === S.room.selfId) b = S.tow?.id === R.id ? S.tow.link.point() : null;
         else if (tg) { const T = S.remotes.get(tg); b = T?.shown ? pointOn(T.sample, hookLocal(T.spec, p.line.end), T.P) : null; }
@@ -441,8 +446,8 @@ export function createSession(ctx) {
     if (car && (S.sendAcc += dt) >= SEND_EVERY) {
       S.sendAcc = Math.min(S.sendAcc - SEND_EVERY, SEND_EVERY);
       const inp = ctx.getInput(), d = car.dt, w = ctx.winch?.ctl?.w;
-      const line = w?.hooked && w.anchor ? (S.lineX || (S.lineX = { anchor: null, L: 0, taut: false })) : null;
-      if (line) { line.anchor = w.anchor; line.L = w.L; line.taut = w.taut; }
+      const line = w?.hooked && w.anchor ? (S.lineX || (S.lineX = { anchor: null, L: 0, taut: false, rear: false })) : null;
+      if (line) { line.anchor = w.anchor; line.L = w.L; line.taut = w.taut; line.rear = w.ws.end === 'rear'; }
       const n = encodeState(sampleTruck(car, S.snap, {
         cfg: S.cfg, seq: S.seq++, time: now, brake: inp && (inp.brake > 0.05 || inp.handbrake), reverse: d.gear < 0 && d.running && !d.dead,
         running: d.running, inRun: !!ctx.game.active, line,

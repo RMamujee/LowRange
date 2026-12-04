@@ -7,6 +7,8 @@
 //  4. one peer can speak only for itself
 //  5. mud levels: round trip within half a percent, hostile values, late join (hello), rate limit,
 //     only the sender's own truck, an older client's hello without mud
+//  6. rear winch: the REAR snapshot flag round trips, an older decoder (flags & 63) reads the same
+//     packet as a front line, hello / info carry rear: true, an older client's hello reads rear false
 //   node test/net_protocol.mjs
 import { newSnap, encodeState, decodeState, STATE_BYTES, STATE_BYTES_HOOKED, F, checkMsg, cleanText, cleanName, PROTO, MAX_PEERS, Bucket, newRoomCode, parseRoomCode, ROOM_LEN, MSG_MAX_BYTES, mudWire, checkMud } from '../src/net/protocol.js';
 import { Room, ROOM } from '../src/net/room.js';
@@ -64,7 +66,7 @@ check(worst.sp <= Math.PI / 65536 + 1e-6 && worst.L <= 0.005 + 1e-6, `wheel spin
 // ---------------- 2. fuzz
 const finiteSnap = (o) => [o.p.x, o.p.y, o.p.z, o.q.x, o.q.y, o.q.z, o.q.w, o.v.x, o.v.y, o.v.z, o.w.x, o.w.y, o.w.z, ...o.wl, ...o.steer, ...o.spin, ...o.roll, o.anchor.x, o.anchor.y, o.anchor.z, o.line].every(Number.isFinite)
   && Math.abs(Math.hypot(o.q.x, o.q.y, o.q.z, o.q.w) - 1) < 1e-6 && Math.abs(o.p.x) <= 1000 && Math.abs(o.p.y) <= 1000 && Math.abs(o.p.z) <= 1000
-  && o.wl.every((v) => Math.abs(v) <= 6) && o.steer.every((v) => Math.abs(v) <= 3) && o.roll.every((v) => Math.abs(v) <= 3) && o.spin.every((v) => v >= 0 && v < 7) && o.line >= 0 && o.line <= 600 && (o.flags & ~63) === 0;
+  && o.wl.every((v) => Math.abs(v) <= 6) && o.steer.every((v) => Math.abs(v) <= 3) && o.roll.every((v) => Math.abs(v) <= 3) && o.spin.every((v) => v >= 0 && v < 7) && o.line >= 0 && o.line <= 600 && (o.flags & ~127) === 0;
 let threw = 0, accepted = 0, badAccepted = 0;
 const inputs = [];
 for (let k = 0; k < 20000; k++) {
@@ -289,6 +291,26 @@ function fakeTransport() {
   mine = { b: 0, w: 0, d: 0 }; room.broadcastInfo();
   const inf = T.sent[T.sent.length - 1];
   check(inf.m.t === 'info' && inf.m.mud.b === 0 && inf.to === undefined, 'info (a new truck) carries the mud to everyone');
+}
+// ---------------- 6. rear winch (the REAR flag, added without a version bump)
+{
+  const s = randomSnap(true); s.flags |= F.REAR;
+  const buf = new Uint8Array(STATE_BYTES_HOOKED), n = encodeState(s, buf), o = newSnap();
+  check(n === STATE_BYTES_HOOKED && decodeState(buf, o) && (o.flags & F.REAR) && (o.flags & F.HOOKED), 'a line from the rear winch: same size, the REAR flag round trips');
+  // an older client: the same decoder with its old mask (flags & 63) on the flag byte
+  const flagAt = STATE_BYTES - 1, old = buf[flagAt] & 63;
+  check(old === (s.flags & 63) && !(old & F.REAR) && (old & F.HOOKED), 'an older client masks the flag off and reads a hooked (front) line: the packet is still valid for it');
+  const plain = randomSnap(false), n2 = encodeState(plain, buf), o2 = newSnap();
+  check(n2 === STATE_BYTES && decodeState(buf.subarray(0, n2), o2) && !(o2.flags & F.REAR), 'no line: no REAR flag');
+  let t = 0; const T = fakeTransport();
+  const room = new Room({ transport: T, me: () => ({ name: 'Me', map: 'park', car: { id: 'lc70', cfg: 1 } }), ids: IDS, now: () => t, on: {} });
+  room.start(); T.join('new'); T.join('old');
+  const h = T.sent.find((x) => x.m.t === 'hello' && x.to === 'new');
+  check(h?.m.rear === true && checkMsg(JSON.parse(JSON.stringify(h.m)), IDS)?.rear === true, 'our hello says we read the REAR flag');
+  T.msg({ t: 'hello', v: PROTO, name: 'N', map: 'park', car: { id: 'taco', cfg: 1 }, rear: true }, 'new');
+  T.msg({ t: 'hello', v: PROTO, name: 'O', map: 'park', car: { id: 'taco', cfg: 1 } }, 'old');
+  check(room.peers.get('new').rear === true && room.peers.get('old').rear === false && room.peers.get('old').state === 'ok', 'a peer that says rear is marked; an older client (no field) is in, marked not');
+  check(checkMsg({ t: 'hello', v: PROTO, name: 'x', rear: 'yes' }, IDS)?.rear === false && checkMsg({ t: 'info', v: PROTO, name: 'x', rear: 1 }, IDS)?.rear === false, 'only rear: true counts');
 }
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);
