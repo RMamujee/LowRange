@@ -180,7 +180,7 @@ function updateTrails(p) {
     game.finished = { trail: i, t: a.t, assisted: !!a.assisted, n: (game.finished?.n ?? 0) + 1 }; // [net] the last finish, for the multiplayer room's announcement
     plan.finished({ trail: i }); // [respawn] finished: Backspace goes to the last spawn again
     // once per session: a fresh start resets the clock (game.done) but not the trails' done marks
-    if (game.trails.every((x) => x.done) && !game.done && !game.conquered) { game.done = game.conquered = true; toast(`All ${['', 'one', 'two', 'three', 'four', 'five', 'six'][TRAILS.length] ?? TRAILS.length} trails conquered! Total ${fmtT(game.time)}`, 6); }
+    if (game.trails.every((x) => x.done) && !game.done && !game.conquered) { game.done = game.conquered = true; toast(`All ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][TRAILS.length] ?? TRAILS.length} trails conquered! Total ${fmtT(game.time)}`, 6); }
   } else if (e.type === 'start') {
     game.active = { trail: i, from: 0, t: 0 };
     plan.runStarted(i); // [respawn]
@@ -760,7 +760,7 @@ const MAP_TAGS = {
   crawl: 'The Gauntlet: one 780 m rock trail in 12 stages that only gets harder, from a gentle two-track to the Chockstone Chimney. A physics and driving test course, with a bypass track and split times, plus three side courses: Broken Slab, Camber Ridge and Cobble Gully.', // [crawl]
   desert: 'Sunfall Basin: an open desert. A dune sea (air down, keep your momentum), fast dirt tracks and a dry lake, and six rated rock crawls on slickrock, a slot canyon, a mesa stairway, a sandstone reef and granite domes.', // [desert]
   snow: 'Brimfrost Valley: a snowbound valley. Plowed roads, an ice road across a frozen lake, deep drifts to plough and pack, and four rated crawls on snow and ice: a buried rock garden, a frozen creek bed, a wind-slab traverse and an iced stair. Air down in the powder; studded tyres in the garage grip the ice.', // [snow]
-  jungle: 'Coralume Island: a jungle volcano in open sea. Paved coast and mountain roads, dirt tracks through the trees, sand beaches and surf, and six rated crawls, three of them double blacks, from the coast up to the crater rim.', // [jungle]
+  jungle: 'Coralume Island: a jungle volcano in open sea. Paved coast and mountain roads, dirt tracks through the trees, sand beaches and surf, and eight rated crawls from the surf up to the crater rim: three double blacks and two triple blacks, Caldera Wall and Riptide Ravine, where the winch is part of the trail.', // [jungle]
 };
 let selectedMap = MAP_ID;
 const mapName = (id) => MAPS.find((m) => m.id === id).name;
