@@ -53,12 +53,12 @@ const net = REAL ? '' : `&net=loop${LAG ? `&netlag=${LAG}&netjit=${JIT}` : ''}`;
 const A = await ctxA.newPage(); watch(A, 'A'); await bridge(A); await A.addInitScript(installPaintShare);
 await A.addInitScript(() => localStorage.setItem('lowrange.net.name', 'Alice'));
 await A.goto(`http://localhost:${PORT}/?map=park${net}`);
-await A.waitForFunction(() => window.__game?.car && window.__net, null, { timeout: 120000 });
+await A.waitForFunction(() => window.__game?.car && window.__net, null, { timeout: 120000, polling: 250 });
 // A: Multiplayer button, create a room
 await A.click('#netBtn');
 await A.waitForSelector('#lrNet [data-act=create]', { timeout: 30000 });
 await A.click('#lrNet [data-act=create]');
-await A.waitForFunction(() => window.__net.session?.state.code, null, { timeout: 60000 });
+await A.waitForFunction(() => window.__net.session?.state.code, null, { timeout: 60000, polling: 250 });
 const code = await A.evaluate(() => window.__net.session.state.code);
 check(/^[A-Z2-9]{6}$/.test(code), `A created room ${code}`);
 const before = await A.evaluate(() => document.querySelector('#lrNet .soft')?.textContent);
@@ -77,13 +77,17 @@ await B.addInitScript(() => {
 const tJoin = Date.now();
 // an invite link: the panel opens with the code; nothing connects before the player says so
 await B.goto(`http://localhost:${PORT}/?map=park&room=${code}${net}`);
-await B.waitForFunction(() => window.__game?.car && window.__net?.session && document.querySelector('#lrNet [data-act=join-offer]'), null, { timeout: 120000 });
+await B.waitForFunction(() => window.__game?.car && window.__net?.session && document.querySelector('#lrNet [data-act=join-offer]'), null, { timeout: 120000, polling: 250 });
 await sleep(2500);
 const pre = await B.evaluate(() => ({ conn: window.__conn, room: !!window.__net.session.debug().S.room, label: document.querySelector('#lrNet [data-act=join-offer]').textContent, ip: [...document.querySelectorAll('#lrNet p')].some((p) => /IP address/.test(p.textContent)), focused: document.activeElement?.dataset?.act }));
 check(!pre.room && pre.conn.ws === 0 && pre.conn.pc === 0 && pre.conn.bc === 0, `invite link: no room, no relay or peer connection before the player agrees (${JSON.stringify(pre.conn)})`);
 check(pre.label === `Join room ${code}` && pre.ip && pre.focused === 'join-offer', `the panel offers "${pre.label}" (focused: ${pre.focused}) and says players see each other's IP address`);
 await B.keyboard.press('Enter'); // keyboard: the focused Join button
-await B.waitForFunction(() => window.__net.session.state.code, null, { timeout: 60000 });
+await B.waitForFunction(() => window.__net.session.state.code, null, { timeout: 60000, polling: 250 }).catch(async (e) => {
+  console.log('B never got into the room. B state', JSON.stringify(await B.evaluate(() => ({ s: window.__net.session.state, focused: document.activeElement?.outerHTML?.slice(0, 120), panel: document.querySelector('#lrNet')?.textContent?.slice(0, 300) }))));
+  console.log('errors so far', JSON.stringify(errors));
+  throw e;
+});
 const tInRoom = Date.now(); // B in the room (signalling started)
 await B.keyboard.press('Escape');
 // both drive
@@ -175,9 +179,9 @@ async function mudChecks() {
   const C = await ctxC.newPage(); watch(C, 'C'); await bridge(C);
   await C.addInitScript(() => localStorage.setItem('lowrange.net.name', 'Cleo'));
   await C.goto(`http://localhost:${PORT}/?map=park&room=${code}${net}`);
-  await C.waitForFunction(() => window.__game?.car && window.__net?.session && document.querySelector('#lrNet [data-act=join-offer]'), null, { timeout: 120000 });
-  await C.click('#lrNet [data-act=join-offer]');
-  await C.waitForFunction(() => window.__net.session.state.code, null, { timeout: 60000 });
+  // (clicked the moment it is there: the offer can be gone again by the time a separate click looks for it)
+  await C.waitForFunction(() => { const b = document.querySelector('#lrNet [data-act=join-offer]'); if (window.__game?.car && window.__net?.session && b && !b.disabled) { b.click(); return true; } return false; }, null, { timeout: 120000, polling: 100 });
+  await C.waitForFunction(() => window.__net.session.state.code, null, { timeout: 60000, polling: 250 });
   await C.keyboard.press('Escape');
   await C.evaluate(() => document.getElementById('goBtn').click());
   let dC = null;
@@ -211,10 +215,15 @@ async function mudChecks() {
     for (const [id, R] of S.remotes) if (S.room.peers.get(id)?.name === 'Alice') for (const m of R.view.mudOwn) { window.__mudFreed.of++; m.addEventListener('dispose', () => window.__mudFreed.n++); }
   });
   const rig0 = dB4?.rig;
+  const step = (m) => process.env.STEPS && console.log(`  [step] ${m} ${new Date().toISOString().slice(11, 19)}`);
+  step('rig change: Escape');
   await A.keyboard.press('Escape'); await sleep(400);
+  step('rig change: double-click the next card');
   await A.evaluate(async () => { const { VEHICLES } = await import('/src/specs.js'), cards = document.querySelectorAll('.card'); const i = (VEHICLES.findIndex((v) => v.id === window.__game.car.spec.id) + 1) % cards.length; cards[i].dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
   await sleep(2500 + LAG * 2);
+  step('rig change: how B draws A');
   const dB5 = await drawnA(B), freed = await B.evaluate(() => window.__mudFreed);
+  step('rig change: read');
   check(dB5 && dB5.rig !== rig0 && dB5.b === 0 && dB5.w === 0 && dB5.own === 0, `A changed rig (${rig0} -> ${dB5?.rig}): B draws the new truck clean, shared materials (${fmtMud(dB5)}, ${dB5?.own} copies)`);
   check(freed.of > 0 && freed.n === freed.of, `B disposed all ${freed.of} of the old truck's material copies (${freed.n})`);
   const gAfter = await gpu(B);
@@ -235,11 +244,11 @@ async function paintChecks() {
   const before = await shareB(RED);
   await A.keyboard.press('Escape'); await sleep(300);
   await A.evaluate((i) => { document.querySelectorAll('.card')[i].click(); document.getElementById('garageBtn').click(); }, idx);
-  await A.waitForFunction(() => window.__game.garage.isOpen, null, { timeout: 20000 });
+  await A.waitForFunction(() => window.__game.garage.isOpen, null, { timeout: 20000, polling: 250 });
   await A.click('#gOpts .chip.swatch[data-key="paint"][title="#b33a2b"]');
   await A.click('#gOpts .chip.swatch[data-key="rim"][title="#c9a43a"]');
   await A.click('#gDrive');
-  await A.waitForFunction(() => !window.__game.garage.isOpen && !window.__game.paused, null, { timeout: 20000 });
+  await A.waitForFunction(() => !window.__game.garage.isOpen && !window.__game.paused, null, { timeout: 20000, polling: 250 });
   const ownA = await A.evaluate((c) => window.__paintShare(window.__game.view.body, c), RED);
   let shB = -1;
   for (let i = 0; i < 20 && !(shB > 0.3); i++) { await sleep(400); shB = await shareB(RED); }
@@ -327,7 +336,9 @@ if (saw) {
     check(bests.some((b) => b.who === 'Alice' && /1:23\.4/.test(b.time)), `run result announced: B's best list ${JSON.stringify(bests)}`);
     check(feed.some((f) => /Alice finished .* in 1:23\.4/.test(f)), `B's feed: ${JSON.stringify(feed)}`);
   }
-  // winch: B parks 13 m in front of A, A asks, B accepts, A winches in
+  // winch: B parks 13 m in front of A, A asks, B accepts, A winches in. On the trailhead lot: the trail
+  // finish A stands at has rocks and crests that can cut the line to B (the truck then is not offered)
+  await A.evaluate(async () => { const g = window.__game; g.spawnAt(g.spawns.find((s) => s.kind === 'trailhead') || g.spawns[0]); await new Promise((r) => setTimeout(r, 1500)); if (!g.car.dt.running) g.car.dt.startEngine(); });
   const place = await A.evaluate(() => { const c = window.__game.car, p = c.chassis.translation(), h = c.attitude().heading; return { x: p.x - Math.sin(h) * 13, z: p.z - Math.cos(h) * 13, yaw: h + Math.PI }; });
   await B.evaluate(async (pl) => {
     const T = await import('/src/terrain.js'), c = window.__game.car;
@@ -379,7 +390,7 @@ if (saw) {
   check(off && towGone, 'B pressed L: B is off the line and A\'s winch is unhooked');
   // the one case that rejoins without asking: this tab joined the room itself, then reloaded (a map switch)
   await B.reload();
-  const back = await B.waitForFunction(() => window.__net?.session?.state.code, null, { timeout: 120000 }).then(() => true).catch(() => false);
+  const back = await B.waitForFunction(() => window.__net?.session?.state.code, null, { timeout: 120000, polling: 250 }).then(() => true).catch(() => false);
   check(back && !(await B.evaluate(() => !!document.querySelector('#lrNet [data-act=join-offer]'))), 'a reload in the tab that joined the room goes straight back in (no second ask)');
   for (let i = 0; i < 40; i++) { if (await A.evaluate(() => [...window.__net.session.debug().remotes.values()].some((R) => R.shown))) break; await sleep(500); }
   await mudChecks();
