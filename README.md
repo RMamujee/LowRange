@@ -29,10 +29,11 @@ Needs a desktop browser with a keyboard or a gamepad.</p>
 
 - **Six maps:** Trail Park, The Gauntlet, Coralume Island, Sunfall Basin, Brimfrost Valley and the Race Track
   (see *Maps*).
-- **Rated trails**, green / blue / black / double black, with signs, markers, start and finish gates. Runs are
-  one-way and timed, with splits on The Gauntlet and the side courses.
+- **Rated trails**, green / blue / black / double black / triple black, with signs, markers, start and finish
+  gates. Runs are one-way and timed, with splits on The Gauntlet and the side courses.
 - **Nine double-black set-piece trails**, each a run of named obstacles (domes, spines, squeezes, chockstones,
-  pour-overs, potholes, a stone arch) rather than repeated ledges.
+  pour-overs, potholes, a stone arch) rather than repeated ledges, and **two triple blacks** on Coralume Island
+  (winch walls, a waterfall climb, deep mud with rock in it).
 - **Three rigs:** the Trail Pickup, the Cruiser 76 and the Rally Sedan.
 - **Garage:** paint and wheel colour, tyres, tread and studs, start pressure, lift, springs, damping, travel, engine,
   gearing, diffs and armour, saved per rig.
@@ -57,8 +58,10 @@ Needs a desktop browser with a keyboard or a gamepad.</p>
   Stairs, The Spine, The Slot, Chockstone Chimney and more), with a bypass track, plus three side courses:
   Broken Slab (blue), Camber Ridge (black, an off-camber traverse) and Cobble Gully (double black).
 - **Coralume Island:** a jungle volcano in the sea. A paved coast road and mountain pass, dirt roads, beaches,
-  a lighthouse, and six crawls: green Cliffside Ledge, blue Riverbed Run, black Basalt Garden and three double
-  blacks (Ember Stairs, Smokehole Ridge, Fernfall Gorge).
+  a lighthouse, and eight crawls: green Cliffside Ledge, blue Riverbed Run, black Basalt Garden, three double
+  blacks (Ember Stairs, Smokehole Ridge, Fernfall Gorge) and two triple blacks where the winch is part of the
+  trail: Caldera Wall (switchbacks up the north flank, a winch wall, a knife-edge shelf on the caldera rim) and
+  Riptide Ravine (through the surf, a mangrove bog, a waterfall climb up a jungle ravine).
 - **Sunfall Basin:** an open desert ringed by red cliffs, with a dune field (deep sand: air down, carry
   momentum), a dry lake, an arch to drive under and seven crawls: green Coyote Wash, blue Saffron Sea Crossing
   and Whaleback Slickrock, black Knucklebone Canyon and three double blacks (Redwall Stairway, Goblin Reef,
