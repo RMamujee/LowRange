@@ -547,7 +547,7 @@ const CONTROLS = [
   ['Backspace', isRace ? 'respawn repaired at your last spawn (grid or checkpoint)' : isCrawl ? 'respawn repaired: course start if you began it, else last spawn' : 'respawn repaired: start of the crawl you began, else last spawn'],
   ['Y', isRace ? 'restart the race from the grid' : isCrawl ? 'restart the stage / section you are in, repaired' : 'restart the trail you are on (as Backspace on one you began)'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
   ...WINCH_CONTROLS, // [winch] K anchor / hook, U / O in / out, L unhook
-  ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT / LT pedals, RB / LB shift, X clutch, B handbrake, A park brake'], ['Gamepad', 'Y range, D-pad up 4WD, left / right lockers, down respawn'], ['Gamepad', 'View camera, Start pause, R3 map, L3 headlights'], ['1', 'headlights: off / low / high beam'], // [daynight] ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc / Tab', 'pause / resume (Tab pauses while driving)'],
+  ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT / LT pedals, RB / LB shift, X clutch, B handbrake, A park brake'], ['Gamepad', 'Y range, D-pad up 4WD, left / right lockers, down respawn'], ['Gamepad', 'View camera, Start pause, R3 map, L3 headlights'], ['1', 'headlights: off / low / high beam'], ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc / Tab', 'pause / resume (Tab pauses while driving)'], // [daynight] 1 and L3
 ];
 const controlsHtml = CONTROLS.map(([k, v]) => `<div class="ck"><kbd><span>${k}</span></kbd><span>${v}</span></div>`).join('');
 $('menuControls').innerHTML = controlsHtml;
