@@ -14,7 +14,7 @@ const near = (a, b, e = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) <= e);
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 // ---------------- palettes
-const MAPS = ['park', 'race', 'crawl', 'jungle', 'desert'];
+const MAPS = ['park', 'race', 'crawl', 'jungle', 'desert', 'snow'];
 for (const id of MAPS) {
   const P = PALETTES[id];
   check(!!P, `${id}: has a palette`);
@@ -38,7 +38,8 @@ const own = [{ ...PALETTES.park[0] }, { ...PALETTES.park[6] }];
 check(paletteFor('park', { DAYNIGHT: own }) === own, "a map module's own DAYNIGHT export wins over the table");
 // noon is exactly the sky each map always had (gfx/palette.js SKY_BANDS / FOG_COL, desert/view.js splice)
 const SKY_PARK = [0xe4dcc0, 0xd2e4d8, 0xb6d9e6, 0x9fcfe8, 0x88c2e6], SKY_DESERT = [0xe6d6bf, 0xdcdccd, 0xbfd8e0, 0x9fcfe8, 0x86c0e6];
-for (const [id, sky, fog] of [['park', SKY_PARK, 0xe4dcc0], ['race', SKY_PARK, 0xe4dcc0], ['jungle', SKY_PARK, 0xe4dcc0], ['crawl', SKY_PARK, 0xe4dcc0], ['desert', SKY_DESERT, 0xe6d6bf]]) {
+const SKY_SNOW = [0xe2e8ef, 0xd6e1ec, 0xc1d6ea, 0xa6c8e6, 0x8ebbe2]; // src/maps/snow.js SKY_BANDS splice; ATMOS.haze 0xe2e8ef
+for (const [id, sky, fog] of [['park', SKY_PARK, 0xe4dcc0], ['race', SKY_PARK, 0xe4dcc0], ['jungle', SKY_PARK, 0xe4dcc0], ['crawl', SKY_PARK, 0xe4dcc0], ['desert', SKY_DESERT, 0xe6d6bf], ['snow', SKY_SNOW, 0xe2e8ef]]) {
   const L = sample(PALETTES[id], 12);
   check(L.sky.every((c, i) => near(c, hex(sky[i]), 1 / 255)) && near(L.fog, hex(fog), 1 / 255), `${id}: noon sky and fog are the map's own (unchanged by day)`);
 }
@@ -46,6 +47,12 @@ for (const [id, sky, fog] of [['park', SKY_PARK, 0xe4dcc0], ['race', SKY_PARK, 0
 {
   const a = sample(PALETTES.desert, 18.2), b = sample(PALETTES.jungle, 18.2);
   check(!near(a.sky[0], b.sky[0], 0.02), 'desert and island dusk horizons differ');
+}
+// the snow map's night: moonlight off snow reads a little brighter than the other maps', still dark
+{
+  const s = lum(sample(PALETTES.snow, 0).key), others = ['park', 'crawl', 'jungle', 'desert'].map((id) => lum(sample(PALETTES[id], 0).key));
+  check(s > Math.max(...others) * 1.1 && s < Math.max(...others) * 1.5 && darkness(sample(PALETTES.snow, 0)) > 0.85,
+    `snow: midnight key a little brighter than the other maps' (${s.toFixed(3)} vs at most ${Math.max(...others).toFixed(3)}), still dark`);
 }
 // sample() wraps round midnight and reuses its output object
 {

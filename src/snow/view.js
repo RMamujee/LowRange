@@ -16,6 +16,7 @@ import { cullBeyond, noOutline } from '../gfx/pipeline.js';
 import { rockMaterial } from '../gfx/terrain_look.js';
 import { RAMP } from '../gfx/palette.js';
 import { coatLook } from '../fx/mud_coat.js';
+import { DUST_KEY } from '../gfx/toon.js'; // the day / night tint the particles use (src/daynight/sky.js)
 import { SandMarks } from '../desert/sandmarks.js';
 import * as P from './props.js';
 
@@ -157,7 +158,7 @@ function snowfall(scene) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-  const u = { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uH: { value: 720 } };
+  const u = { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uH: { value: 720 }, uDustKey: DUST_KEY }; // flakes darken at night like the tyre puffs
   const m = new THREE.ShaderMaterial({
     uniforms: u, transparent: true, depthWrite: false, fog: false,
     vertexShader: /* glsl */ `
@@ -179,11 +180,12 @@ function snowfall(scene) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
+      uniform vec3 uDustKey;
       varying float vA;
       void main() {
         vec2 q = gl_PointCoord - 0.5;
         if (max(abs(q.x), abs(q.y)) > 0.5) discard; // square flakes: pixel art
-        gl_FragColor = vec4(0.96, 0.97, 1.0, 0.85 * vA);
+        gl_FragColor = vec4(vec3(0.96, 0.97, 1.0) * uDustKey, 0.85 * vA);
       }`,
   });
   const pts = new THREE.Points(g, m);

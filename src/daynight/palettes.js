@@ -89,5 +89,24 @@ const DESERT = [
   { h: 19.6, sky: [0x24284a, 0x1e2242, 0x181c3a, 0x131732, 0x0e122a], fog: 0x24284a, key: [0.22, 0.23, 0.37], contrast: 0.75, hills: [0.19, 0.2, 0.32], stars: 1, glow: 0.48, dust: [0.26, 0.27, 0.39] },
 ];
 
-export const PALETTES = { park: TEMPERATE, race: TEMPERATE, crawl: ROCK, jungle: TROPIC, desert: DESERT };
+// Brimfrost Valley: cold and bright. Pale rose alpenglow at both ends (the snow takes the colour),
+// a short violet dusk, then a moonlit blue night: the key a little brighter than the other maps'
+// (moonlight off snow) but still too dark to drive without headlights. Noon = the snow map's own
+// sky (src/maps/snow.js SKY_BANDS splice; ATMOS.haze is its horizon band).
+const SNOW = [
+  { h: 0,    sky: [0x26324e, 0x212c48, 0x1b2540, 0x161f38, 0x111930], fog: 0x26324e, key: [0.25, 0.29, 0.43], contrast: 0.7, hills: [0.22, 0.26, 0.38], stars: 1, glow: 0.45, dust: [0.3, 0.34, 0.46] },
+  { h: 4.6,  sky: [0x2c3854, 0x26314d, 0x1f2a45, 0x19233d, 0x141c34], fog: 0x2c3854, key: [0.26, 0.3, 0.43], contrast: 0.7, hills: [0.23, 0.27, 0.39], stars: 1, glow: 0.45, dust: [0.31, 0.35, 0.46] },
+  { h: 5.6,  sky: [0xc8a0a8, 0x9a8ca8, 0x6c76a0, 0x485a8a, 0x324676], fog: 0xb89ca8, key: [0.46, 0.44, 0.56], contrast: 0.12, hills: [0.5, 0.48, 0.6], stars: 0.35, glow: 0.6, dust: [0.52, 0.5, 0.6] },
+  { h: 6,    sky: [0xf0c0b4, 0xd8b4bc, 0xa8aec8, 0x7c9ac4, 0x6488be], fog: 0xe8bcb4, key: [0.66, 0.58, 0.6], contrast: 0, hills: [0.74, 0.66, 0.7], stars: 0.05, glow: 0.7, dust: [0.72, 0.66, 0.68] },
+  { h: 7,    sky: [0xf2d8cc, 0xdedcdc, 0xbcd2e2, 0x9cc4e4, 0x84b6e2], fog: 0xf0d6cc, key: [0.95, 0.86, 0.82], contrast: 0.85, hills: [0.94, 0.88, 0.88], stars: 0, glow: 0.9, dust: [0.95, 0.9, 0.88] },
+  { h: 8.5,  sky: [0xe2e6ec, 0xd6e0ea, 0xc0d4e8, 0xa6c6e4, 0x8ebae0], fog: 0xe2e6ec, key: [0.98, 0.97, 0.96], contrast: 1, hills: WHITE, stars: 0, glow: 1, dust: WHITE },
+  { h: 12,   sky: [0xe2e8ef, 0xd6e1ec, 0xc1d6ea, 0xa6c8e6, 0x8ebbe2], fog: 0xe2e8ef, key: WHITE, contrast: 1, hills: WHITE, stars: 0, glow: 1, dust: WHITE },
+  { h: 15.5, sky: [0xe4e6ea, 0xd8e0e8, 0xc2d4e6, 0xa8c6e2, 0x90b8de], fog: 0xe4e6ea, key: [1, 0.98, 0.96], contrast: 1, hills: WHITE, stars: 0, glow: 1, dust: WHITE },
+  { h: 17.2, sky: [0xf4d4bc, 0xe8d4c8, 0xc8cad4, 0xa2b8d6, 0x86a8d2], fog: 0xf0d2bc, key: [1, 0.88, 0.78], contrast: 0.9, hills: [0.96, 0.86, 0.8], stars: 0, glow: 1, dust: [1, 0.9, 0.84] },
+  { h: 18,   sky: [0xe8a4a0, 0xd096a4, 0x9a8cb4, 0x6c7cb0, 0x50649e], fog: 0xe0a2a2, key: [0.68, 0.54, 0.6], contrast: 0, hills: [0.72, 0.58, 0.66], stars: 0.05, glow: 0.8, dust: [0.7, 0.58, 0.64] },
+  { h: 18.7, sky: [0x8e6e8c, 0x6a6290, 0x4c5286, 0x343f72, 0x253060], fog: 0x846c8c, key: [0.42, 0.4, 0.54], contrast: 0.35, hills: [0.42, 0.4, 0.54], stars: 0.4, glow: 0.6, dust: [0.46, 0.44, 0.56] },
+  { h: 19.6, sky: [0x2e3a58, 0x283351, 0x212b49, 0x1b2440, 0x151d37], fog: 0x2e3a58, key: [0.27, 0.3, 0.44], contrast: 0.68, hills: [0.24, 0.27, 0.39], stars: 0.95, glow: 0.48, dust: [0.32, 0.35, 0.47] },
+];
+
+export const PALETTES = { park: TEMPERATE, race: TEMPERATE, crawl: ROCK, jungle: TROPIC, desert: DESERT, snow: SNOW };
 export const DEFAULT_PALETTE = TEMPERATE;
