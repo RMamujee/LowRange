@@ -12,11 +12,11 @@
 // - labels are placed by priority and skip spots taken by the player, waypoints, gates and other labels;
 //   detail follows the zoom (spawn signposts and course names from zoom 1 up)
 // - the player is a cream arrow with an ink outline and a light halo: it reads on grass, dirt, rock and roads
-import { SIZE, RES, GRID, MAT, MAT_INFO, DIFF, ROADS, TRAILS, COURSES, TRAILHEAD, TRACK, CHECKPOINTS, pathPoint } from '../terrain.js';
+import { SIZE, RES, GRID, MAT, MAT_INFO, DIFF, DIFF_ORDER, ROADS, TRAILS, COURSES, TRAILHEAD, TRACK, CHECKPOINTS, pathPoint } from '../terrain.js';
 import { visualSurface } from '../gfx/terrain_look.js';
 import { runEnds } from '../trail_lookup.js';
 import { BIGMAP, BIGMAP_SIZE } from './layout.js';
-import { P, mk, rect, px, board, paper, inset, shape, tiny, sign, text, measure, fitText, wrapText, nice, LINE, bayer, clamp, diffSym, tick, fmtT, fmtLap, rotSprite, spriteFrom } from './px.js';
+import { P, mk, rect, px, board, paper, inset, shape, tiny, sign, text, measure, fitText, wrapText, nice, LINE, bayer, clamp, diffSym, tick, fmtT, fmtLap, rotSprite, spriteFrom, diffSymW } from './px.js';
 
 // [net] other players on this map: { x, z, color } (filled by src/net/session.js each frame; empty
 // outside a room). Drawn as a coloured pip with an ink rim on the minimap and the big map.
@@ -238,7 +238,7 @@ function trailSymbols(g, V, inside, z, gap, R) {
   const along = (path, diffAt) => {
     const step = gap / z;
     for (let s = step / 2; s < path.length - 4; s += step) {
-      const p = pathPoint(path, s), [x, y] = V(p.x, p.z), diff = diffAt(s), w = diff === 'dblack' ? 15 : 9;
+      const p = pathPoint(path, s), [x, y] = V(p.x, p.z), diff = diffAt(s), w = diffSymW(diff);
       if (!inside(x, y)) continue;
       if (R && R.hit(x - Math.floor(w / 2), y - 4, w, 9, 0)) continue;
       diffSym(g, diff, x, y);
@@ -504,7 +504,7 @@ export class BigMap {
     const head = (txt) => { text(g, txt, sx0 + 5, y, P.textWarn); for (let i = sx0 + 5; i < sx0 + sw - 5; i += 2) px(g, i, y + 10, P.inkSoft); y += 13; };
     if (this.tab === 'spawn' && this.spawns.length) { this.drawSpawnList(g, sx0, sy0, sw, sh); this.drawPrompt(g, f); return; } // [spawns]
     this.list = null;
-    const SYM_X = (d) => sx0 + (d === 'dblack' ? 11 : 9), NAME_X = sx0 + 20;
+    const SYM_X = (d) => sx0 + (d === 'tblack' ? 10 : d === 'dblack' ? 11 : 9), NAME_X = sx0 + 20;
     const stageRows = (rows, c, finishLast) => {
       rows.forEach((q, k) => {
         const cur = q.n === c.stage, split = c.splits[k], best = c.bestSplits[k], last = finishLast && q.n === rows.length;
@@ -594,7 +594,7 @@ export class BigMap {
     if (this.isRace) items.push(['gate', 'Checkpoint'], ['start', 'Start']);
     else {
       const used = new Set([...TRAILS.map((t) => t.diff), ...COURSES.map((C) => C.diff)]);
-      for (const d of ['green', 'blue', 'black', 'dblack']) if (used.has(d)) items.push(['diff', DIFF[d]?.label || d, d]);
+      for (const d of DIFF_ORDER) if (used.has(d)) items.push(['diff', DIFF[d]?.label || d, d]);
       const paved = ROADS.some((r) => r.surface === 'paved'), dirt = ROADS.some((r) => r.surface !== 'paved');
       if (paved) items.push(['paved', 'Paved']);
       if (dirt) items.push(['road', paved ? 'Track' : 'Road']);
@@ -603,7 +603,7 @@ export class BigMap {
     }
     items.push(['you', 'You'], ['flag', 'Waypoint']);
     if (this.spawns.length) items.push(['spawn', 'Spawn']);
-    const iconW = (it) => (it[0] === 'diff' ? (it[2] === 'dblack' ? 15 : 9) : it[0] === 'road' || it[0] === 'paved' ? 12 : it[0] === 'flag' ? 11 : 9);
+    const iconW = (it) => (it[0] === 'diff' ? diffSymW(it[2]) : it[0] === 'road' || it[0] === 'paved' ? 12 : it[0] === 'flag' ? 11 : 9);
     const total = items.reduce((a, it) => a + iconW(it) + 3 + measure(it[1]), 0);
     const gap = Math.max(4, Math.min(12, Math.floor((x1 - x0 - 8 - total) / Math.max(1, items.length - 1))));
     let x = x0 + 5;
@@ -661,7 +661,7 @@ export class BigMap {
       if (sel) rect(g, sx0 + 2, ry - 1, 2, ROW, P.red);
       // (a Gauntlet stage or its summit carries the Gauntlet's one rating, a course point its course's)
       const sd = sp.kind === 'stage' || sp.kind === 'summit' ? (TRAILS[0]?.diff ?? sp.diff) : sp.kind === 'course' ? (COURSES.find((C) => C.id === sp.course)?.diff ?? sp.diff) : sp.diff;
-      if (sp.kind === 'stage' || sp.kind === 'summit' || sp.kind === 'trail' || sp.kind === 'course') diffSym(g, sd, sx0 + (sd === 'dblack' ? 11 : 9), ry + 3);
+      if (sp.kind === 'stage' || sp.kind === 'summit' || sp.kind === 'trail' || sp.kind === 'course') diffSym(g, sd, sx0 + (sd === 'tblack' ? 10 : sd === 'dblack' ? 11 : 9), ry + 3);
       else if (sp.kind === 'checkpoint') gateBox(g, sx0 + 9, ry + 3, String(sp.cp), P.paper);
       else spawnIcon(g, sx0 + 6, ry, sel);
       const last = sp.id === this.lastId && !sp.default, tag = sp.tag ? sentence(sp.tag) : last ? 'Last' : '';

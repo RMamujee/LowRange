@@ -12,7 +12,7 @@
 // caller passes, e.g. loose physics props). A candidate that fails is nudged along its path until it
 // is clear; one that can't be made safe is skipped with a console warning. Deterministic: same map
 // data, same list. No three.js and no DOM, so Node tests use it as is.
-import { MAP, MAP_ID, SIZE, SPAWN, TRAILS, ROADS, COURSES, CHECKPOINTS, TRACK, PROPS, DIFF, MAT, heightAt, surfaceAt, materialAt, pathPoint } from './terrain.js';
+import { MAP, MAP_ID, SIZE, SPAWN, TRAILS, ROADS, COURSES, CHECKPOINTS, TRACK, PROPS, DIFF, DIFF_ORDER, MAT, heightAt, surfaceAt, materialAt, pathPoint } from './terrain.js';
 import { runEnds, GATE_R } from './trail_lookup.js';
 
 // Footprint checked under a spawn: covers the longest rig (6.4 m) with a margin.
@@ -25,7 +25,6 @@ export const FOOT = { hl: 3.5, hw: 1.35, margin: 0.35 };
 // under 0.07 m.
 export const WHEELS = { wb: 3.24, tr: 1.62 };
 export const LIMITS = { grade: 0.12, rough: 0.14, twist: 0.08 };
-const DIFF_ORDER = ['green', 'blue', 'black', 'dblack'];
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const yawOf = (dx, dz) => Math.atan2(-dx, -dz);   // vehicle yaw that faces along (dx, dz)
@@ -244,7 +243,7 @@ function approachClear(p, obstacles, hw = FOOT.hw + 0.2) {
 // trail gates (for the "don't spawn inside a gate" rule)
 const GATES = TRAILS.length === 1 && TRAILS[0].stages ? [] : TRAILS.flatMap((t) => { const e = runEnds(t); return [e.start, e.finish].map((p) => ({ x: p.x, z: p.z, r: t.width / 2 + GATE_R })); });
 
-export const GROUP_LABEL = { start: MAP_ID === 'race' ? 'START' : 'TRAILHEAD', places: 'PLACES', green: DIFF.green.label.toUpperCase() + ' TRAILS', blue: DIFF.blue.label.toUpperCase() + ' TRAILS', black: DIFF.black.label.toUpperCase() + ' TRAILS', dblack: DIFF.dblack.label.toUpperCase() + ' TRAILS', stages: 'STAGES', checkpoints: 'CHECKPOINTS' };
+export const GROUP_LABEL = { start: MAP_ID === 'race' ? 'START' : 'TRAILHEAD', places: 'PLACES', green: DIFF.green.label.toUpperCase() + ' TRAILS', blue: DIFF.blue.label.toUpperCase() + ' TRAILS', black: DIFF.black.label.toUpperCase() + ' TRAILS', dblack: DIFF.dblack.label.toUpperCase() + ' TRAILS', tblack: DIFF.tblack.label.toUpperCase() + ' TRAILS', stages: 'STAGES', checkpoints: 'CHECKPOINTS' };
 for (const K of COURSES) GROUP_LABEL[`course-${K.id}`] = K.name.toUpperCase(); // one group per side course
 const GROUP_ORDER = ['start', 'places', ...DIFF_ORDER, 'stages', ...COURSES.map((K) => `course-${K.id}`), 'checkpoints'];
 

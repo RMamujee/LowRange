@@ -163,7 +163,7 @@ function nearestOnPaths(x, z) {
   for (const p of BUILT) for (const q of p.pts) { const d = Math.hypot(q.x - x, q.z - z); if (!best || d < best.d) best = { d, h: q.h, path: p }; }
   return best;
 }
-const TRAIL_GRADE = { green: 0.22, blue: 0.3, black: 0.34, dblack: 0.36 };
+const TRAIL_GRADE = { green: 0.22, blue: 0.3, black: 0.34, dblack: 0.36, tblack: 0.36 };
 function buildPath(def) {
   const isRoad = def.kind === 'road';
   let pts = catmull(def.pts, isRoad ? 2 : 1, !!def.closed);
@@ -540,6 +540,7 @@ const RELIEF = {
   blue:   { lumps: 0.1, ruts: 0, holes: [8, 0.3, 0.12, 1.0], embed: { every: 1.8, size: [0.35, 0.85], proud: [0.07, 0.18] }, rubble: 2.5 },
   black:  { lumps: 0.13, ruts: 0, holes: [7, 0.3, 0.14, 1.0], embed: { every: 1.4, size: [0.4, 1.0], proud: [0.1, 0.25] }, rubble: 2.2 },
   dblack: { lumps: 0.1, ruts: 0, holes: [7, 0.3, 0.12, 1.0], embed: { every: 1.6, size: [0.4, 1.0], proud: [0.1, 0.22] }, rubble: 2.2 },
+  tblack: { lumps: 0.1, ruts: 0, holes: [7, 0.3, 0.14, 1.0], embed: { every: 1.6, size: [0.4, 1.0], proud: [0.1, 0.22] }, rubble: 2.2 },
 };
 const bump = (d, r) => (d >= r ? 0 : (1 - (d / r) ** 2) ** 2);
 
@@ -550,6 +551,7 @@ const WIDE_EMBED = {
   blue:   { every: 1.8, size: [0.4, 1.0], proud: [0.08, 0.2] },
   black:  { every: 1.6, size: [0.45, 1.0], proud: [0.1, 0.22] },
   dblack: { every: 1.5, size: [0.5, 1.1], proud: [0.1, 0.22] },
+  tblack: { every: 1.5, size: [0.5, 1.1], proud: [0.12, 0.22] },
 };
 const MUD_SINK_J = 0.3, MUD_RUTS = 0.06; // (old ruts baked into the floor; src/mud.js adds the live ones)
 // basalt: the old lava flow round Lava Point (dark rock, boulder fields)
@@ -659,7 +661,7 @@ function bake() {
             } else surf += lumps(x, z, 0.025); // sand
           } else {
             const ends = onRoadTread ? 0 : smooth(0, 12, Math.min(cc.s, q.length - cc.s)), rl = RELIEF[q.diff]; // (no crawl relief on a road's tread: a crawl crossing a road leaves it smooth)
-            const rough = { green: 0.14, blue: 0.22, black: 0.28, dblack: 0.16 }[q.diff];
+            const rough = { green: 0.14, blue: 0.22, black: 0.28, dblack: 0.16, tblack: 0.16 }[q.diff];
             surf += fbm(x * 0.45, z * 0.45, 2) * rough * ends + lumps(x, z, rl.lumps) * ends;
             if (rl.ruts) surf -= rl.ruts * (0.65 + 0.7 * fbm(x * 0.11 - 4, z * 0.11 + 8, 2)) * (bump(Math.abs(cc.lat - 0.82), 0.62) + bump(Math.abs(cc.lat + 0.82), 0.62)) * ends;
             surf += potholes(x, z, rl.holes[0], rl.holes[1], rl.holes[2], rl.holes[3], cc.pi * 17) * ends;

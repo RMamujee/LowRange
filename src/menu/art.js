@@ -2,7 +2,7 @@
 // with the HUD's palette (hud/px.js) and handed to CSS as data URLs (wood and paper tiles, 9-slice frames,
 // checkboxes, the hanging LowRange sign). CSS scales them by --p: a whole number of device pixels per
 // art pixel, picked from the window size, so the menu matches the HUD and loading screen pixel for pixel.
-import { P, hash, diffSym } from '../hud/px.js';
+import { P, hash, diffSym, diffSymW } from '../hud/px.js';
 import { eachPixel, measure, FONT_H } from '../ui/pixelfont.js';
 
 const canvas = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; return { cv, g }; };
@@ -120,7 +120,7 @@ function rope() {
 }
 
 // difficulty symbol, 11x11
-function diffIcon(d) { const { cv, g } = canvas(d === 'dblack' ? 15 : 9, 11); diffSym(g, d, d === 'dblack' ? 7 : 4, 5); return cv; }
+function diffIcon(d) { const w = diffSymW(d), { cv, g } = canvas(w, 11); diffSym(g, d, (w - 1) / 2, 5); return cv; }
 
 // ---------------------------------------------------------------- the LowRange sign
 // The loading screen's hanging plank (ropes, two planks with a seam, nails), letters carved and painted.
@@ -188,5 +188,5 @@ export function installMenuArt(root = document.documentElement) {
   set('--img-check-on', url(checkbox(true)));
   set('--img-cursor', url(cursor()));
   set('--img-rope', url(rope()));
-  for (const d of ['green', 'blue', 'black', 'dblack']) set(`--img-diff-${d}`, url(diffIcon(d)));
+  for (const d of ['green', 'blue', 'black', 'dblack', 'tblack']) set(`--img-diff-${d}`, url(diffIcon(d)));
 }

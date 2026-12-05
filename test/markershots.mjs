@@ -28,7 +28,7 @@ for (const map of maps) {
     const T = await import('/src/terrain.js');
     const marks = {};
     let posts = 0;
-    g.gfx.scene.traverse((o) => { if (o.isInstancedMesh && /^marker-(green|blue|black|dblack)$/.test(o.name)) marks[o.name.slice(7)] = (marks[o.name.slice(7)] || 0) + o.count; if (o.name === 'marker-posts') posts += o.count; });
+    g.gfx.scene.traverse((o) => { if (o.isInstancedMesh && /^marker-(green|blue|black|dblack|tblack)$/.test(o.name)) marks[o.name.slice(7)] = (marks[o.name.slice(7)] || 0) + o.count; if (o.name === 'marker-posts') posts += o.count; });
     return { map: T.MAP_ID, trails: [...T.TRAILS, ...T.COURSES].map((t) => `${t.name} (${t.diff}, ${t.length.toFixed(0)} m)`), marks, posts };
   });
   console.log(map, `loaded in ${loadS} s`, JSON.stringify(info));
