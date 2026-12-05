@@ -123,6 +123,8 @@ for (const m of hostile) {
   if (r.map != null && !['park', 'race', 'crawl', 'jungle', 'desert', 'snow'].includes(r.map)) mBad++;
   if ('target' in r && r.target !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(r.target)) mBad++;
 }
+// a finished run on one of the triple blacks (2026-12-04) is announced with its name as is
+for (const name of ['Caldera Wall', 'Riptide Ravine']) { const r = checkMsg({ t: 'run', trail: name, time: 734.5 }, IDS); if (!r || r.trail !== name || r.time !== 734.5) { mBad++; console.log(`FAIL run on ${name} rejected or changed`); } }
 check(mThrew === 0 && mBad === 0, `hostile room messages: none throws, every one let through is clean (${mThrew} threw, ${mBad} unclean)`);
 {
   const ZW = String.fromCharCode(0x200b);

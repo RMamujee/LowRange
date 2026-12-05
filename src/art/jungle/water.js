@@ -122,6 +122,19 @@ export function buildCreek() {
     const a0 = (k / SEG) * Math.PI * 2, a1 = ((k + 1) / SEG) * Math.PI * 2;
     for (const [x, z] of [[PL.x, PL.z], [PL.x + Math.cos(a0) * PL.r, PL.z + Math.sin(a0) * PL.r], [PL.x + Math.cos(a1) * PL.r, PL.z + Math.sin(a1) * PL.r]]) { pos.push(x, PL.w + 0.03, z); col.push(blue.r, blue.g, blue.b); }
   }
+  // the triple blacks' water (a cascade's stream down its tiers, its plunge pool), in the same mesh
+  const TW = MAP.TRAIL_WATER;
+  if (TW) {
+    for (const { pts: Q, half: hw } of TW.ribbons) for (let i = 1; i < Q.length; i++) {
+      const a = Q[i - 1], b = Q[i], tx = b.x - a.x, tz = b.z - a.z, L = Math.hypot(tx, tz) || 1, nx = -tz / L, nz = tx / L;
+      c.copy(blue).lerp(white, Math.min(0.85, Math.abs(b.y - a.y) / L * 3));
+      for (const [p, sd] of [[a, -1], [a, 1], [b, -1], [b, -1], [a, 1], [b, 1]]) { pos.push(p.x + nx * hw * sd, p.y, p.z + nz * hw * sd); col.push(c.r, c.g, c.b); }
+    }
+    for (const q of TW.pools) for (let k = 0; k < SEG; k++) {
+      const a0 = (k / SEG) * Math.PI * 2, a1 = ((k + 1) / SEG) * Math.PI * 2;
+      for (const [x, z] of [[q.x, q.z], [q.x + Math.cos(a0) * q.r, q.z + Math.sin(a0) * q.r], [q.x + Math.cos(a1) * q.r, q.z + Math.sin(a1) * q.r]]) { pos.push(x, q.y, z); col.push(blue.r, blue.g, blue.b); }
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));

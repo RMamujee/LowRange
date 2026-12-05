@@ -58,6 +58,133 @@ No vehicle, drivetrain, tyre or trail-difficulty change; no rock added. Fixed:
 
 Checked and fine: no unseeded randomness in the map code (rock lists hash identically across processes on all maps), no NaN in rocks / paths / heights, no rock outside a map or within 3 m of a spawn point; 50 Backspace / Y respawns and 12 rig switches leave scene objects, GPU geometries / textures, bodies, colliders and joints unchanged; the loader reaches 100% and goes on every map (with and without the gate). Still open: the Gauntlet's Spur 2 has one 0.17 m crawl rock on its tread; widesetpieces audit soft pieces (Lava Tongue, Gorge Holes, Pothole Bench, Marbles: left as they are); props (a).
 
+## Triple black diamond: Caldera Wall and Riptide Ravine (2026-12-04, Coralume Island)
+
+Brief: a new top rating, triple diamond, and two courses at it on the island, a clear step above its double blacks. Hard but fair: a skilled driver in the best rig (lockers, low range, aired down, winch) should be able to finish. The winch is expected in places, not optional. About 10-15 minutes each. No change to the other trails, maps, vehicles or physics. No autopilot runs (the owner drives them); only cheap geometric checks.
+
+**The rating.** `tblack`, label "Brutal", in `DIFF` (`src/maps/common.js`). Exported next to it, and through `src/terrain.js`: `DIFF_ORDER` (easiest first) and `DIAMONDS` (1 / 2 / 3).
+
+The symbol is three small diamonds in a row wherever a rating shows:
+- `diffSym` in `src/hud/px.js`: 17 px wide (the double is 15 px). `diffSymW` gives every symbol's width.
+- The big map's sidebar, legend (now built from `DIFF_ORDER`) and spawn list (`src/hud/mapview.js`).
+- The menu icon (`src/menu/art.js`, `menu.css`).
+- Sign and gate faces (`src/art/signs.js`): the symbol is about 1.55x the width of the others.
+- The trail markers (`src/art/trail_markers.js`): three diamonds at 0.8 size, about 1.15 m across, in their own instanced mesh `marker-tblack`.
+- The 2D world map (`src/world_view.js`).
+- The spawn list group "BRUTAL TRAILS" (`src/spawns.js`).
+
+The run toast and the multiplayer run announcement use the label and trail name as before. `checkMsg` takes any name up to 48 characters, and `test/net_protocol.mjs` now checks that both new names pass through unchanged. `PROTO` is unchanged.
+
+Tables keyed by rating got a `tblack` row:
+- Map code: `RATING` (`widecrawl.js`) and the island's `TRAIL_GRADE`, `RELIEF`, `WIDE_EMBED` and `rough`.
+- Tests: `junglecheck.mjs` `LIMIT`, `markershots.mjs`, and `coursedrive.mjs` `PACE`.
+
+Not changed: `rigRating` in `src/menu/menu.js` still tops out at double black, so no rig is rated for triple black.
+
+**New piece types** (`src/maps/wide_setpieces.js`). They come after the 20 old types, which are untouched. `steep` and `dropK` change nothing for pieces that don't set them.
+- `wall`:
+  - The ground steps up `rise` (1.35 m) in 1.6 m, right across the corridor.
+  - A row of bedrock blocks stands at its foot: faces near plumb, tops level with the ground above.
+  - Broken plates lie along the top.
+  - Three rounded boulders are jammed against the face at one side: a possible ramp.
+  - An anchor boulder sits on top (2.3 m across, 1.3 m tall).
+  - `steep: true`: `setupPieces` does not scale its profile down to the 52% grade cap.
+- `ledges`: a ladder of three big treads. It uses `stairs`'s rock with higher lips and a 0.42 m rise per tread.
+- `cascade`:
+  - A gully climbing `rise` (4.2 m) in five tiers of bevelled, water-worn plates. Lips are 0.72-0.9 m; the top tier is 1.25 m.
+  - A rounded kicker boulder against each face gives a half-way step.
+  - A stream channel runs along one wall with its own lower ledges. All of it is water (`MAT.WATER`, 0.1 m deep).
+  - A plunge pool sits at the foot (water about 0.85 m deep), and an anchor boulder at the top.
+  - The water is drawn with the creek (`TRAIL_WATER` in `jungle.js`, `buildCreek` in `src/art/jungle/water.js`). It is the same mesh, so no extra draw call.
+- `bog`:
+  - A hollow of deep mud (0.52 m, plus pits) over a firm floor. `src/mud.js` reads it as any other bog: `MAT.MUD`, with `vis` over `h`.
+  - Rounded boulders stand on the floor: half stick out of the mud, half hide just under it.
+  - Three drowned logs lie across it, and there are sunken slabs at the exit.
+  - The bake hook: `shapeAt` now also returns `mud`, `wet` and `pool` (zero or false for every other piece), and `jungle.js bake()` reads them.
+- `shelf` takes `dropK` (default 1.4, as before): how steeply the open side falls away.
+
+**The courses.** Both are `tblack`, width 5.6, base corridor 5.5 m a side. They are appended at the end of `TRAILS`, so every older trail keeps its index and its rock streams.
+
+**Caldera Wall** (north flank):
+- Route: from the north Coast Road at about (-44, -331), up four switchback legs to the old caldera rim at 87 m, along the rim, and down the east spur to Fern Gully Track's crest at (246, -206).
+- 550 m, climbs 65 m and descends 60 m, maxGrade 0.3.
+- The spur is cut up to 15.7 m deep at Cinder Chute, which leaves a slot.
+- Pieces, in order:
+  1. Bomb Garden: dense angular field.
+  2. Caldera Steps: stairs, 5 treads, lips 0.46-0.62 m.
+  3. Ledge Ladder: ledges.
+  4. Spatter Twist: corkscrew, tilt 0.36, kickers 0.34-0.48 m.
+  5. **The Anvil**: wall. The winch is expected here.
+  6. Dragon's Back: spine 1.8 m high, crests 0.35-0.85 m.
+  7. Twin Choke: choke with a 2.5 m pinch, ramp boulders 0.44 / 0.58 / 0.7 m, rising 1 m.
+  8. Knife Ridge: off-camber shelf on the rim. Tilt 0.42, the open side falls 2.4 m per m, corridor narrowed to 4.4 m a side.
+  9. Tube Crawl: lava tube 2.2 m deep, roof 2.9 m clear.
+  10. Fissure Step: fissure 0.8-0.95 m wide, 0.6 m deep.
+  11. Cinder Chute: drop of 2.6 m, 0.6 m lip, 60%. Going down, the rear winch can hold the truck back.
+  12. Ash Pits: potholes 0.8-1.1 m deep.
+
+**Riptide Ravine** (south-west):
+- Route:
+  - From the west end of the Crescent Beach track out into the surf. The surf stretch is held at -0.42 m by `fixH` in `buildPath`, giving water 0.4-1.0 m deep.
+  - Ashore at the west point, then across the coastal flat and the Coast Road. The corridor pinches to the road, as Riverbed Run's does.
+  - East up a jungle ravine to Ember Pass Road at (30, 145).
+- 455 m, climbs 51 m.
+- Pieces, in order:
+  1. Reef Break: boulder field under the waves.
+  2. Rip Channel: potholes under the waves, 0.4-0.55 m deep, so the water stays under the 1.15 m depth that tows a truck out.
+  3. **Mangrove Bog**: bog. The winch is expected for most rigs.
+  4. Jungle Gutter: V-gully 1.9 m deep.
+  5. Banyan Squeeze: two gates 2.5-2.6 m wide, floor rocks 0.4-0.5 m.
+  6. Washout: holes 0.75-0.95 m deep.
+  7. Liana Slab: slab, lips 0.3-0.48 m.
+  8. **The Cascade**: waterfall climb. The top tier expects the winch.
+  9. Hanging Shelf: shelf, tilt 0.42, drop 2.0 m per m, corridor 4.4 m a side.
+  10. Top Out: blind crest 2.8 m high.
+
+**Keeping the older island data.**
+- The problem: the island's scattered boulders, tide-pool rocks, creek boulders and the older trails' relief come from shared random streams that test the ground (path clearance, water, slope). New corridors would shift every rock drawn after them.
+- How it works:
+  - `bake(skip, box, rec)` can bake a box of the grid with some paths left out, recording every vertex that differs from the full bake.
+  - `TBLACK_PRE` holds every vertex the triple blacks changed (about 20,000).
+  - `generateRocks` swaps those old values back in while it runs the shared stream, then swaps the new ground back for the triple blacks' own relief.
+  - Shared-stream rocks that stand on the changed ground are dropped.
+- Result:
+  - Of the island's 5,645 rocks, 5,615 are bit-identical and 30 are gone (tide-pool and coastal rocks on Riptide's surf line, and a few on the corridors).
+  - 225 trees on the new corridors are gone; none moved.
+  - Roads and the six older trails hash the same.
+  - The other five maps hash identically: grid, rocks, trees, roads and trails.
+
+**What was checked (no driving):**
+- `MAP=jungle node test/widesetpieces.mjs lc70 ra audit` passes for both courses: no type twice, no bypass, no lane, templates differ. The easiest line's hardest moment per piece (1 = a 0.4 m square step or 15 degrees of roll):
+  - Caldera Wall: 0.99-1.85 for most pieces.
+    - The Anvil: 2.91, over the Cruiser's chamfered 0.75 m limit, so the winch.
+    - Twin Choke 6.71 and Tube Crawl 9.0: these count the overhead rock, as on the double blacks' chokes and tube.
+  - Riptide Ravine: 0.86-1.68.
+  - For comparison, the island's double blacks read 0.67-1.53. Two of their pieces already fail the bypass rule (Lava Tongue 0.67, Gorge Holes 0.75); they were left untouched.
+- Recovery posts on both courses. To get a post in reach and in sight of every stretch, the surf line was moved in nearer the beach and the squeeze was cut to two gates.
+- Spawns, trail names, trail ends, respawn, and junction steps (`junglecheck`).
+- Screenshots of every piece (driver, chase and overhead), the big map, the spawn list and the markers. No console or page errors.
+
+**Not checked / known gaps:**
+- No piece has been driven. The Anvil's boulder ramp, the cascade's kickers and the bog (mud and rock together) are untested in physics; each may be easier or harder than intended. The planner cannot tell whether a winch pull up The Anvil or the cascade's top tier works with the anchors placed there.
+- **Caldera Wall has no finish spawn point.** Fern Gully Track is a narrow cut in a gully, and no spot near the finish passes the spawn rules (grade, bog). The start spawn and Backspace / Y to the start work. Ending the trail at Plantation Road was tried and fails the same way.
+- The Blender world file (`art/`) does not have the two courses yet.
+
+### Needs playtesting (Caldera Wall)
+- [ ] The Anvil: winch up the face (front winch, the anchor boulder on top, recovery posts). Also try the boulder ramp at the side without the winch.
+- [ ] Ledge Ladder, Caldera Steps and Dragon's Back: faces near the Cruiser's limit. Also try the Pickup.
+- [ ] Knife Ridge: the lean towards the drop, and what happens going over the edge (recovery or a reset).
+- [ ] Twin Choke and Tube Crawl: fitting through the pinch and under the roof.
+- [ ] Cinder Chute: holding back on the rear winch going down. The camera in the slot cut into the spur.
+- [ ] End to end in 10-15 minutes? (The finish has no spawn point; see above.)
+
+### Needs playtesting (Riptide Ravine)
+- [ ] The surf run: water depth, never towed out in the rip channel's potholes, rocks under the waves readable.
+- [ ] Mangrove Bog: mud depth with rock in it, whether every rig needs the winch, recovery posts at the far bank.
+- [ ] Banyan Squeeze at 2.5-2.6 m with the Cruiser and the Pickup.
+- [ ] The Cascade: tiers and kickers, the top tier with the winch, grip on the stream's water, the plunge pool, how the water looks.
+- [ ] Hanging Shelf and Top Out. The Coast Road crossing (where the corridor pinches) and the finish onto Ember Pass Road.
+
 ## Set-piece double blacks: Widowmaker Falls, The Gauntlet, Cobble Gully (2026-11-29)
 
 User brief after driving the corridors: "more technical rocks like in BeamNG, this feels super repetitive; more slopes, curves, angles and obstacles to crawl over", then "the constant ledges feel super repetitive and so do the pathways: it should just be more things and you have to be creative to get through". So the three double blacks on the park and crawl maps were rebuilt as sequences of distinct, named obstacles on sculpted ground, with no laid-out ways and no repeated ledge bands. Other ratings' trails are unchanged (their generator code paths and random streams are untouched; the park's off-path scattered boulders moved, because Widowmaker no longer draws from the shared stream). No vehicle, tyre or drivetrain change. All rock is fixed.

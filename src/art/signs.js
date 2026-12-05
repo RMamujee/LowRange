@@ -78,18 +78,21 @@ function text(S, s, x, y, scale, color, bold = false) {
   }
 }
 
-// difficulty symbol on a size x size block of sign pixels, ink outlined
+// difficulty symbol on a size x size block of sign pixels (a triple black: symW(size) wide, three
+// diamonds the double black's size side by side), ink outlined
+const symW = (diff, size) => (diff === 'tblack' ? Math.round(size * 1.55) : size);
 function diffSymbol(S, diff, x0, y0, size) {
-  const n = size, inside = (x, y) => {
+  const n = size, nw = symW(diff, n), inside = (x, y) => {
     const u = (x + 0.5) / n * 2 - 1, v = (y + 0.5) / n * 2 - 1;
     if (diff === 'green') return u * u + v * v <= 0.92;
     if (diff === 'blue') return Math.abs(u) <= 0.82 && Math.abs(v) <= 0.82;
     if (diff === 'black') return Math.abs(u) + Math.abs(v) <= 1.0;
+    if (diff === 'tblack') { const X = (x + 0.5 - nw / 2) / (n / 2); return Math.min(...[-1, 0, 1].map((c) => Math.abs((X - c) * 1.9) + Math.abs(v * 1.2))) <= 1.0; } // three diamonds
     const a = Math.abs(u * 1.9 + 0.95) + Math.abs(v * 1.2), b = Math.abs(u * 1.9 - 0.95) + Math.abs(v * 1.2); // two diamonds
     return Math.min(a, b) <= 1.0;
   };
-  const fill = diff === 'black' || diff === 'dblack' ? '#1c1814' : DIFF[diff].color;
-  for (let y = -1; y <= n; y++) for (let x = -1; x <= n; x++) {
+  const fill = diff === 'black' || diff === 'dblack' || diff === 'tblack' ? '#1c1814' : DIFF[diff].color;
+  for (let y = -1; y <= n; y++) for (let x = -1; x <= nw; x++) {
     if (inside(x, y)) S.rect(x0 + x, y0 + y, 1, 1, fill);
     else if (inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)) S.rect(x0 + x, y0 + y, 1, 1, C.ink);
   }
@@ -146,8 +149,8 @@ export function signFace(opts) {
   // left column: big number (as tall as the text block) and / or the difficulty symbol
   const numScale = num !== undefined ? Math.max(opts.numScale || 2, Math.floor(textH / CAP)) : 0;
   const numW = num !== undefined ? textW(String(num), numScale, true) : 0;
-  const symSize = diff ? Math.min(11, Math.max(7, Math.floor(textH))) : 0;
-  const leftW = numW + (numW && symSize ? 2 : 0) + symSize;
+  const symSize = diff ? Math.min(11, Math.max(7, Math.floor(textH))) : 0, symWide = diff ? symW(diff, symSize) : 0;
+  const leftW = numW + (numW && symSize ? 2 : 0) + symWide;
   const contentW = leftW + (leftW ? 3 : 0) + blockW;
   const contentH = Math.max(textH, num !== undefined ? numScale * CAP : 0, symSize);
   const w = Math.max(minW, 2 * F + 2 * PAD + contentW), h = Math.max(minH, 2 * F + 2 * PAD + contentH);
@@ -157,7 +160,7 @@ export function signFace(opts) {
   let x = x0;
   const ny = Math.round(cy - (numScale * CAP) / 2);
   if (num !== undefined) { text(S, String(num), x, ny, numScale, C.ink, true); x += numW + (symSize ? 2 : 0); }
-  if (diff) { diffSymbol(S, diff, x, Math.round(cy - symSize / 2), symSize); x += symSize; }
+  if (diff) { diffSymbol(S, diff, x, Math.round(cy - symSize / 2), symSize); x += symWide; }
   if (leftW) x += 3;
   const ty = Math.round(cy - textH / 2);
   const center = opts.align === 'center' || !leftW;

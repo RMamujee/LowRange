@@ -21,7 +21,7 @@ const ids = (process.argv[3] || 'lc70,taco,wrx').split(',');
 const from = +(process.argv[4] || 1), stuckSecs = +(process.argv[5] || 45);
 const LINE = (({ easy: 'left', hard: 'mid', extreme: 'right' })[(process.env.LINE || 'left').toLowerCase()] ?? (process.env.LINE || 'left')).toUpperCase().replace(/^MID$/, 'MIDDLE');
 // pace (m/s, top of the speed window) by section difficulty; benches and finish brisker
-const PACE = { green: 2.2, blue: 1.5, black: 1.2, dblack: 1.0 };
+const PACE = { green: 2.2, blue: 1.5, black: 1.2, dblack: 1.0, tblack: 0.8 };
 
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); world.timestep = H; world.numSolverIterations = 8;
 const rocks = generateRocks();

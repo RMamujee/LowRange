@@ -4,7 +4,7 @@
 // don't care which map they run on. Switching maps reloads the page with a new ?map=.
 import * as common from './maps/common.js';
 import { MudField, SNOW } from './mud.js';
-export { MAT, MAT_INFO, MUD_SINK, DIFF, fbm, rng, pathPoint, GROUP_WORLD, GROUP_VEHICLE } from './maps/common.js';
+export { MAT, MAT_INFO, MUD_SINK, DIFF, DIFF_ORDER, DIAMONDS, fbm, rng, pathPoint, GROUP_WORLD, GROUP_VEHICLE } from './maps/common.js';
 
 export const MAPS = [
   { id: 'park', name: 'Trail Park' },

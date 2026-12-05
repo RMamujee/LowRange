@@ -214,16 +214,20 @@ export function sign(g, text, x, y, color = P.paint, outline = P.ol, scale = 1) 
 export const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 export const fmtLap = (t) => (t == null ? '-:--.-' : `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`);
 
-// Difficulty symbols, pixel style: green circle, blue square, black diamond, double black.
+// Difficulty symbols, pixel style: green circle, blue square, black diamond, double black, triple
+// black (three smaller diamonds in a row, so it stays about as wide as the double: 17 px).
 export function diffSym(g, diff, cx, cy) {
   const col = diff === 'green' ? P.green : diff === 'blue' ? P.blue : P.m1;
   const rim = P.cream;
-  const dia = (ox) => { for (let y = -3; y <= 3; y++) { const hw = 3 - Math.abs(y); for (let x = -hw - 1; x <= hw + 1; x++) px(g, cx + ox + x, cy + y, Math.abs(x) > hw ? rim : col); } px(g, cx + ox, cy - 4, rim); px(g, cx + ox, cy + 4, rim); };
+  const dia = (ox, r = 3) => { for (let y = -r; y <= r; y++) { const hw = r - Math.abs(y); for (let x = -hw - 1; x <= hw + 1; x++) px(g, cx + ox + x, cy + y, Math.abs(x) > hw ? rim : col); } px(g, cx + ox, cy - r - 1, rim); px(g, cx + ox, cy + r + 1, rim); };
   if (diff === 'green') { for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) { const d = x * x + y * y; if (d <= 12) px(g, cx + x, cy + y, d > 6 ? rim : col); } }
   else if (diff === 'blue') { rect(g, cx - 3, cy - 3, 7, 7, rim); rect(g, cx - 2, cy - 2, 5, 5, col); }
   else if (diff === 'black') dia(0);
+  else if (diff === 'tblack') { dia(-5, 2); dia(5, 2); dia(0, 2); }
   else { dia(-3); dia(3); }
 }
+// the width in pixels of a difficulty symbol drawn by diffSym (for laying out rows and legends)
+export const diffSymW = (diff) => (diff === 'tblack' ? 17 : diff === 'dblack' ? 15 : 9);
 
 // Little tick mark (completion) in green.
 export function tick(g, x, y, c = P.green) { for (const [dx, dy] of [[0, 2], [1, 3], [2, 2], [3, 1], [4, 0]]) { px(g, x + dx, y + dy, c); px(g, x + dx, y + dy + 1, P.greenDark); } }

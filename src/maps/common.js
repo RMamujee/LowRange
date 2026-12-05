@@ -30,7 +30,11 @@ export const DIFF = {
   blue:   { label: 'Moderate',  color: '#2f7fd8', hex: 0x2f7fd8 },
   black:  { label: 'Hard',      color: '#1a1a1a', hex: 0x1a1a1a },
   dblack: { label: 'Extreme',   color: '#000000', hex: 0x000000 },
+  tblack: { label: 'Brutal',    color: '#000000', hex: 0x000000 }, // triple black diamond: winch expected
 };
+// the ratings in order, easiest first; and how many diamonds a black rating carries (its symbol)
+export const DIFF_ORDER = ['green', 'blue', 'black', 'dblack', 'tblack'];
+export const DIAMONDS = { black: 1, dblack: 2, tblack: 3 };
 
 // ---------- noise ----------
 function hash(ix, iz) {

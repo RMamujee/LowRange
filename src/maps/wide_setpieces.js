@@ -78,7 +78,15 @@ const DEF = {
   twist:    { rise: 2.4, tilt: 0.3, kick: [0.26, 0.4] },
   potholes: { depth: [0.7, 1.0], radius: [1.7, 2.4], n: 7, lip: 0.26 },
   tors:     { giants: 5, size: [3.0, 4.8], dome: 1.8 },
+  // triple black only (2026-12-04, src/maps/jungle.js Caldera Wall and Riptide Ravine)
+  wall:     { rise: 1.35, at: 0.45, lip: [0.22, 0.34], ramp: [0.5, 0.62, 0.66], side: 1 },
+  ledges:   { treads: 3, lip: [0.78, 0.94], seam: 0.5, stepUp: 0.42 },
+  cascade:  { rise: 4.2, tiers: 5, lip: [0.72, 0.9], top: 1.25, notch: 0.92, chan: 0.4, side: 1, wall: 1.8, pool: 0.8 },
+  bog:      { depth: 0.52, pits: 0.3, dip: 0.3, density: 1 },
 };
+// The ground of a cascade (a waterfall climb): where its stream runs (lat at u) and where its plunge pool is
+const cascadeChan = (u, P, c) => P.side * Math.max(1.2, c.halfSide(u, P.side) - 1.0);
+const cascadePool = (P, L) => L * 0.13;
 
 // the side offset of a lateral feature that wanders along the piece: amplitude `a`, `k` waves
 const wander = (u, L, a, k, ph) => a * Math.sin((u / L) * Math.PI * k + ph);
@@ -184,7 +192,7 @@ const TYPES = {
     hf: (u, v, P, c) => {
       const e = sstep(-4, 3, u) * sstep(c.len + 4, c.len - 3, u), tilt = lerp(P.tilt[0], P.tilt[1], sstep(c.len * 0.35, c.len * 0.75, u));
       const w = c.halfSide(u, -Math.sign(tilt));
-      return e * (v * tilt - (P.drop ? Math.max(0, -Math.sign(tilt) * v - w) * 1.4 : 0));
+      return e * (v * tilt - (P.drop ? Math.max(0, -Math.sign(tilt) * v - w) * (P.dropK ?? 1.4) : 0));
     },
     rock: true,
     rocks: (X, c, P) => {
@@ -332,6 +340,51 @@ const TYPES = {
     rock: true,
     rocks: (X, c, P) => X.tors(c, P),
   },
+  // ---- triple black (2026-12-04) ----
+  // A wall: the ground steps up `rise` m in under 2 m across the whole corridor, broken plates
+  // overhanging its top edge; no truck drives it. At one end a ramp of jammed rounded boulders, each
+  // a near-limit step (a skilled driver may get up there); everywhere else the winch, to the anchor
+  // boulder standing on top.
+  wall: {
+    steep: true,
+    prof: (P, L) => { const a = L * P.at - 0.8, b = L * P.at + 0.8; return [[0, 0], [a - 3, 0], [a, 0.02], [b, P.rise - 0.02], [b + 3, P.rise], [L, P.rise]]; },
+    hf: (u, v, P, c) => 0.14 * fbm(u * 0.3 + P.seed, v * 0.3, 2) * sstep(c.len * P.at + 2, c.len * P.at + 5, u),
+    rock: true,
+    rocks: (X, c, P) => X.wall(c, P),
+  },
+  // A ladder of big ledges: few treads, each a row of broken plates with its own lip near the
+  // Cruiser's chamfered limit (0.75 m), the faces skewed, a seam running up through them.
+  ledges: {
+    prof: (P, L) => [[0, 0], [L * 0.1, 0], [L * 0.9, P.treads * P.stepUp], [L, P.treads * P.stepUp]],
+    rock: true,
+    rocks: (X, c, P) => X.stairs(c, P),
+  },
+  // A waterfall climb: a narrow gully climbing in tiers of rounded, water-worn ledges, the stream
+  // running down a channel along one wall from tier to tier into a plunge pool at the foot; the top
+  // tier is over the Cruiser's limit but at one notch (the winch, to the boulder at the top).
+  cascade: {
+    prof: (P, L) => { const a = cascadePool(P, L); return [[0, 0], [a - 3, -0.25], [a + 3, -0.25], [L * 0.92, P.rise], [L, P.rise]]; },
+    hf: (u, v, P, c) => {
+      const L = c.len, e = sstep(-3, 2, u) * sstep(L + 3, L - 2, u), hw = c.halfSide(u, Math.sign(v) || 1), vc = cascadeChan(u, P, c), up = cascadePool(P, L);
+      let dh = e * P.wall * sstep(hw - 0.9, hw + 1.6, Math.abs(v)); // the gully's walls
+      dh -= P.chan * bump(v - vc, 0.9) * sstep(up, up + 3, u) * sstep(L, L - 1.5, u); // the stream's channel
+      dh -= P.pool * bump(Math.hypot(u - up, (v - vc * 0.5) * 0.75), 3.4); // the plunge pool
+      return dh + 0.1 * fbm(u * 0.3 + P.seed, v * 0.3, 2);
+    },
+    wet: (u, v, P, c) => { const up = cascadePool(P, c.len); return (u > up && u < c.len - 1 && Math.abs(v - cascadeChan(u, P, c)) < 0.75) || Math.hypot(u - up, (v - cascadeChan(u, P, c) * 0.5) * 0.75) < 2.6; },
+    pool: (u, v, P, c) => (Math.hypot(u - cascadePool(P, c.len), (v - cascadeChan(u, P, c) * 0.5) * 0.75) < 3.0 ? -0.18 : -1e9),
+    rock: true,
+    rocks: (X, c, P) => X.cascade(c, P),
+  },
+  // A bog: a hollow of deep mud (src/mud.js reads MAT.MUD cells: the shown surface over a firm floor
+  // `depth` m down), rounded boulders standing on the floor, some proud of the mud, some just under
+  // it, and sunken slabs to climb out onto.
+  bog: {
+    prof: (P, L) => [[0, 0], [L * 0.18, -P.dip], [L * 0.82, -P.dip], [L, 0]],
+    hf: (u, v, P) => 0.1 * fbm(u * 0.25 + P.seed, v * 0.25, 2),
+    mud: (u, v, P, c) => { const e = sstep(0, 3.5, u) * sstep(c.len, c.len - 3.5, u), hw = c.halfSide(u, Math.sign(v) || 1); return e * smooth(hw + 0.6, hw - 0.8, Math.abs(v)) * P.depth * (1 + P.pits * fbm(u * 0.35 + P.seed, v * 0.35 - P.seed, 2)); },
+    rocks: (X, c, P) => X.bog(c, P),
+  },
 };
 
 // ---------------------------------------------------------------- setup (from setupWide)
@@ -379,7 +432,7 @@ export function setupPieces(t) {
   // stay under GMAX over any 2 m: a slab climb on top of a 30% approach would be a wall
   const GMAX = 0.52;
   for (const c of t.cruxes) {
-    if (!c.prof) continue;
+    if (!c.prof || TYPES[c.type].steep) continue; // (a winch wall is meant to be a wall)
     let gNat = 0, gProf = 0;
     for (let u = 0; u < c.len - 2; u += 1) {
       const a = pathAt(t, c.s0 + u), b = pathAt(t, c.s0 + u + 2), pa = knotsAt(c.prof, u), pb = knotsAt(c.prof, u + 2);
@@ -407,6 +460,27 @@ export function pieceShape(c, s, lat, SH) {
   if (u < -6 || u > c.len + 6) return;
   if (u >= -1 && u <= c.len + 1) { SH.zone = c.type === 'field' || c.type === 'holes' || c.type === 'bowl' ? 'garden' : c.type; if (T.rock) SH.rock = true; }
   if (T.hf) SH.dh += T.hf(u, lat, c.P, c);
+  // (triple black only: mud over a firm floor, running water, a pool's water level from the trail's height)
+  if (T.mud && u >= 0 && u <= c.len) SH.mud = Math.max(SH.mud, T.mud(u, lat, c.P, c));
+  if (T.wet && u >= 0 && u <= c.len && T.wet(u, lat, c.P, c)) SH.wet = true;
+  if (T.pool && u >= 0 && u <= c.len) SH.pool = Math.max(SH.pool, T.pool(u, lat, c.P, c));
+}
+// The water a trail's pieces hold, for the view: { ribbons: [[{ x, y, z }, ...] with half widths], pools }
+// (ground: the baked heightAt; drawn a little over the channel floor)
+export function pieceWater(t, heightAt) {
+  const out = { ribbons: [], pools: [] };
+  for (const c of t.pieces ?? []) {
+    if (c.type !== 'cascade') continue;
+    const P = c.P, up = cascadePool(P, c.len), pts = [];
+    for (let u = up + 2; u <= c.len - 1; u += 1) {
+      const p = pathAt(t, c.s0 + u), v = cascadeChan(u, P, c), x = p.x - p.tz * v, z = p.z + p.tx * v;
+      pts.push({ x, z, y: heightAt(x, z) + 0.12 });
+    }
+    out.ribbons.push({ pts, half: 0.7 });
+    const p = pathAt(t, c.s0 + up), v = cascadeChan(up, P, c) * 0.5;
+    out.pools.push({ x: p.x - p.tz * v, z: p.z + p.tx * v, y: p.h - 0.18, r: 3.0 });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- rock forms
@@ -733,6 +807,66 @@ function builder(t, kit, R, env) {
       }
       X.plateRow(c, c.s0 + L * 0.35, c.s0 + L * 0.65, [0.1, 0.3], { rows: 2, cols: [2, 3], skew: 0.4, crack: [0.3, 0.5] });
       X.field(c, c.s0 + 0.5, c.s1 - 0.5, { density: 0.25, style: 'round', big: 0.02, slab: 0.05, avoid: (s, lat) => placed.some((q) => Math.hypot(q.s - s, q.lat - lat) < q.size / 2 + 0.8) });
+    },
+    // a winch wall (see TYPES.wall)
+    wall(c, P) {
+      const L = c.len, sw = c.s0 + L * P.at, side = P.side, hw = c.halfSide(L * P.at, side);
+      const lr = side * Math.max(1.2, hw - 2.2); // (where the ramp is)
+      // the face: blocks of bedrock standing across the whole corridor, their fronts near plumb at the
+      // foot of the rise and their tops level with the ground above it
+      const [a, b] = span(sw, -0.4), nb = 4;
+      for (let k = 0; k < nb; k++) {
+        const l0 = lerp(a, b, k / nb), l1 = lerp(a, b, (k + 1) / nb) - 0.12, lm = (l0 + l1) / 2;
+        X.plateAt(c, sw - 0.15 + (R() - 0.5) * 0.4, lm, 2.6, l1 - l0, (R() - 0.5) * 0.12, [P.rise * (0.9 + R() * 0.08), 0.04 + R() * 0.08], { bev: 0.05 });
+      }
+      // broken plates along the top edge
+      X.plateRow(c, sw + 1.6, sw + 4.2, P.lip, { rows: 1, cols: [3, 4], skew: 0.3, crack: [0.25, 0.4], missing: 0.2 });
+      // the ramp at one end: rounded boulders jammed against the face, each a step up from the last
+      P.ramp.forEach((top, k) => X.round(c, sw - 2.3 + k * 1.25, lr + (R() - 0.5) * 0.3, 1.25 + R() * 0.15, top, { kind: 'ramp' }));
+      // the anchor boulder on top (a winch anchor: src/winch/ takes fixed rock 1 m across and 0.6 m tall)
+      X.round(c, sw + 7 + R(), -side * (0.8 + R()), 2.3, 1.3, { kind: 'anchor' });
+      X.field(c, c.s0 + 0.5, sw - 3, { density: 0.45, style: 'mixed', big: 0.04, slab: 0.15, avoid: (s, lat) => Math.abs(lat - lr) < 2 && s > sw - 4 });
+      X.field(c, sw + 4, c.s1 - 0.5, { density: 0.35, style: 'angular', big: 0.03, slab: 0.25, avoid: (s, lat) => Math.abs(s - sw - 7.5) < 2.5 && Math.abs(lat + side) < 2.5 });
+      feat(c, 'wall', sw, 0, P.rise, { rise: P.rise });
+    },
+    // a waterfall climb (see TYPES.cascade)
+    cascade(c, P) {
+      const L = c.len, up = cascadePool(P, L), u0 = up + 4, u1 = L * 0.9, n = P.tiers;
+      for (let k = 0; k < n; k++) {
+        const ua = lerp(u0, u1, k / n), ub = lerp(u0, u1, (k + 1) / n), um = (ua + ub) / 2, top = k === n - 1;
+        const vc = cascadeChan(um, P, c), [a, b] = span(c.s0 + um, -0.4);
+        // the tier: water-worn plates (bevelled, rounded off) from the dry wall to the channel's edge
+        const lo = P.side > 0 ? a : vc + 1.0, hi = P.side > 0 ? vc - 1.0 : b, np = hi - lo > 4.5 ? 2 : 1;
+        // the water's own ledge in the channel: lower but for the top tier, which the stream pours over
+        X.plateAt(c, c.s0 + um, vc, ub - ua - 0.3, 2.0, (R() - 0.5) * 0.3, [top ? P.top : lerp(P.lip[0], P.lip[1], R()) * 0.75, 0.1], { bev: 0.5 });
+        for (let j = 0; j < np; j++) {
+          const l0 = lerp(lo, hi, j / np), l1 = lerp(lo, hi, (j + 1) / np) - (j < np - 1 ? 0.25 : 0);
+          const lip = top ? P.top : lerp(P.lip[0], P.lip[1], R());
+          X.plateAt(c, c.s0 + um + (R() - 0.5) * 0.5, (l0 + l1) / 2, ub - ua - 0.2, l1 - l0, (R() - 0.5) * 0.4, [lip, 0.12 + R() * 0.1], { bev: 0.5 });
+        }
+        // a rounded boulder against the face somewhere: the half-way step a skilled driver finds (on the
+        // top tier the notch: still over the limit for most, the winch for the rest)
+        const kl = lerp(lo + 1.2, hi - 1.2, R()), kt = top ? P.notch * 0.62 : lerp(P.lip[0], P.lip[1], 0.5) * 0.55;
+        X.round(c, c.s0 + ua - 0.4, kl, 1.2 + R() * 0.2, kt, { kind: 'kicker' });
+        // water-worn boulders in the channel
+        X.round(c, c.s0 + um + (R() - 0.5) * 2, vc + (R() - 0.5) * 0.6, 0.8 + R() * 0.4, 0.3 + R() * 0.2);
+      }
+      // the plunge pool's rim boulders, and the anchor at the top
+      for (let k = 0; k < 4; k++) { const th = (k / 4) * 6.28 + R(); X.round(c, c.s0 + up + Math.cos(th) * 3.6, cascadeChan(up, P, c) * 0.5 + Math.sin(th) * 4.4, 1.0 + R() * 0.6, 0.4 + R() * 0.3); }
+      X.round(c, c.s0 + L - 1.2, -P.side * 1.4, 2.3, 1.3, { kind: 'anchor' });
+      X.field(c, c.s0 + 0.5, c.s0 + up - 3, { density: 0.4, style: 'round', big: 0.03, slab: 0.1 });
+      feat(c, 'cascade', c.s0 + up, 0, P.rise, { tiers: n, top: P.top });
+    },
+    // a bog (see TYPES.bog): every top is from the firm floor, so a top under P.depth hides under the mud
+    bog(c, P) {
+      const L = c.len;
+      // rounded boulders sunk in it: about half stand out of the mud (stepping stones and blockers), the rest hide just under it
+      X.field(c, c.s0 + 2, c.s1 - 2, { density: 0.55 * P.density, style: 'round', big: 0.05, slab: 0, small: 0.3, pile: 0.6, repair: false });
+      for (let u = 3; u < L - 3; u += 2.6 + R() * 1.8) { const s = c.s0 + u; X.round(c, s, X.latIn(s, R(), 1.4), 1.3 + R() * 0.6, P.depth + 0.15 + R() * 0.35, { kind: 'stone' }); }
+      // drowned logs lying across (low fins), and sunken slabs to climb out onto at the far side
+      for (let k = 0; k < 3; k++) { const s = c.s0 + L * (0.25 + 0.22 * k), [a, b] = span(s, 0.8), ang = (R() - 0.5) * 0.8; X.fin(c, s - ang * (b - a) / 2, a, s + ang * (b - a) / 2, lerp(a, b, 0.55 + R() * 0.2), P.depth + 0.2, P.depth + 0.12, 0.6, 0.9); }
+      X.plateRow(c, c.s1 - 5, c.s1 - 0.8, [P.depth + 0.1, P.depth + 0.28], { rows: 1, cols: [2, 3], skew: 0.4, crack: [0.3, 0.5], bev: 0.4 });
+      feat(c, 'bog', c.s0 + L / 2, 0, -P.depth, { depth: P.depth });
     },
     // A dense, irregular field of rock over s0..s1 (Poisson-disc darts, no channels): small, medium,
     // slab and big rocks by o.big / o.slab / o.small shares, round / angular / mixed. o.avoid(s, lat),

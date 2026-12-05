@@ -195,6 +195,7 @@
 .card .c-rate i { display: inline-block; height: calc(11 * var(--p)); background: center / 100% 100% no-repeat; image-rendering: pixelated; }
 .card .c-rate i.green, .card .c-rate i.blue, .card .c-rate i.black { width: calc(9 * var(--p)); }
 .card .c-rate i.dblack { width: calc(15 * var(--p)); }
+.card .c-rate i.tblack { width: calc(17 * var(--p)); }
 .card .c-rate b { color: var(--text); }
 .card .c-blurb { color: var(--text); flex: 1; }
 .card .stats { display: grid; grid-template-columns: auto 1fr; gap: 0 calc(6 * var(--p)); margin: 0; padding-top: calc(3 * var(--p)); border-top: var(--p) solid #e0c68d; }

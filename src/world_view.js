@@ -147,6 +147,7 @@ function drawDiffSymbol(ctx, diff, x, y, r) {
   if (diff === 'green') { ctx.beginPath(); ctx.arc(x, y, r * 0.85, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
   else if (diff === 'blue') { ctx.fillRect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6); ctx.strokeRect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6); }
   else if (diff === 'black') diamond(x);
+  else if (diff === 'tblack') { diamond(x - r * 1.5); diamond(x + r * 1.5); diamond(x); }
   else { diamond(x - r * 0.75); diamond(x + r * 0.75); }
 }
 
@@ -247,7 +248,7 @@ export function buildMinimapBase(size = 220) {
     ctx.stroke();
   };
   for (const r of ROADS) { stroke(r, 'rgba(0,0,0,.5)', 5); stroke(r, '#f4ead2', 3); }
-  for (const t of TRAILS) { stroke(t, '#fff', 4); stroke(t, t.diff === 'dblack' || t.diff === 'black' ? '#111' : DIFF[t.diff].color, 2.5); }
+  for (const t of TRAILS) { stroke(t, '#fff', 4); stroke(t, t.diff === 'tblack' || t.diff === 'dblack' || t.diff === 'black' ? '#111' : DIFF[t.diff].color, 2.5); }
   for (const t of TRAILS) { const p = t.pts[0]; drawDiffSymbol(ctx, t.diff, toPx(p.x), toPx(p.z), 5); }
   if (TRAILHEAD) { ctx.fillStyle = '#ffb340'; ctx.beginPath(); ctx.arc(toPx(TRAILHEAD.x), toPx(TRAILHEAD.z), 5, 0, Math.PI * 2); ctx.fill(); }
   if (TRACK) {

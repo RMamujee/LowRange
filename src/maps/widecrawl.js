@@ -38,7 +38,8 @@
 //   `crawl.cruxes`: a run of distinct, named obstacles on sculpted ground, no lanes and no
 //   transit garden. Built by src/maps/wide_setpieces.js; each piece is a crux entry here (`c.type`).
 import { clamp, smooth, lerp, pathPoint } from './common.js';
-import { pieceCruxes, setupPieces, pieceShape, pieceRocks } from './wide_setpieces.js';
+import { pieceCruxes, setupPieces, pieceShape, pieceRocks, pieceWater } from './wide_setpieces.js';
+export { pieceWater };
 
 // Heights by rating (m above the ground). The new scale is one step up from the old one: green is
 // the old blue, blue the old black, black the old double black, double black harder than anything
@@ -57,6 +58,9 @@ export const RATING = {
   blue:   { step: [0.3, 0.38], over: 0.06, crawl: [0.26, 0.36], block: [0.85, 1.25], size: [1.1, 1.7], gap: 3.2, pitch: 3.5, hole: [0.28, 0.38], tilt: 0.17, transit: 0.65 },
   black:  { step: [0.36, 0.44], over: 0.06, crawl: [0.32, 0.42], block: [0.95, 1.4], size: [1.2, 1.8], gap: 3.0, pitch: 3.2, hole: [0.36, 0.46], tilt: 0.21, transit: 0.8 },
   dblack: { step: [0.44, 0.54], over: 0.06, crawl: [0.38, 0.48], block: [1.05, 1.6], size: [1.3, 1.9], gap: 2.85, pitch: 3.0, hole: [0.44, 0.54], tilt: 0.25, transit: 0.9 },
+  // triple black (2026-12-04): set-piece trails only (src/maps/wide_setpieces.js); faces at the Cruiser's
+  // chamfered limit and over it where the winch is expected, squeezes a hand's width either side of the truck
+  tblack: { step: [0.56, 0.74], over: 0.08, crawl: [0.46, 0.58], block: [1.2, 1.8], size: [1.4, 2.0], gap: 2.35, pitch: 2.8, hole: [0.6, 0.8], tilt: 0.3, transit: 1 },
 };
 
 const bump = (d, r) => (d >= r ? 0 : (1 - (d / r) ** 2) ** 2);
@@ -146,9 +150,9 @@ export function setupWide(t, def) {
 // Height offset and flags the cruxes' heightfield parts add at (s, lat) on trail t: off-camber
 // (the whole corridor tilts), cross-axle holes (a staggered pattern over the whole width), a slab
 // (a rock hump across the corridor). zone: the part type under (s, lat), or 'transit' / null.
-const SH = { dh: 0, rock: false, zone: null };
+const SH = { dh: 0, rock: false, zone: null, mud: 0, wet: false, pool: -1e9 }; // (mud / wet / pool: triple black pieces only)
 export function shapeAt(t, s, lat, holeR = 1.25) {
-  SH.dh = 0; SH.rock = false; SH.zone = null;
+  SH.dh = 0; SH.rock = false; SH.zone = null; SH.mud = 0; SH.wet = false; SH.pool = -1e9;
   if (!t.cruxes) return SH;
   for (const c of t.cruxes) {
     if (c.type) { pieceShape(c, s, lat, SH); continue; }

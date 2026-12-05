@@ -28,7 +28,7 @@ if (dryEdge) bad(`${dryEdge} border cells shallower than 2 m (the sea must be th
 // ---- paths: lengths, climbs, steepest grade on the baked ground (over 3 m along the centre, so a pothole or
 // a ledge ramp under its slab is not a grade; water crossings skipped) ----
 // (the profile limits plus the surface's own relief: washboard, ruts, potholes, crawl lumps)
-const LIMIT = { paved: 0.145, dirt: 0.26, track: 0.3, sand: 0.18, green: 0.32, blue: 0.45, black: 0.48, dblack: 0.5 };
+const LIMIT = { paved: 0.145, dirt: 0.26, track: 0.3, sand: 0.18, green: 0.32, blue: 0.45, black: 0.48, dblack: 0.5, tblack: 0.5 };
 const SETPIECE_LIMIT = 0.75; // (a 37 degree face over 3 m at most: the steepest slab, drop or bowl wall)
 const km = { paved: 0, dirt: 0, track: 0, sand: 0, crawl: 0 };
 console.log(' path                     kind     length  climb  steepest(ground)  road-vs-ground');

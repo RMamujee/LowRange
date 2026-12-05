@@ -5,7 +5,7 @@
 // over the north-west lava flows, up a jungle gorge); sand beaches and a bay with a
 // dock. The sea is the map's edge: shallow surf drives, deep water recovers the truck to shore.
 import { MAT, fbm, ridged, clamp, smooth, lerp, rng, catmull, arcLength, pathPoint, makeGrid, rockKit, lumps, potholes } from './common.js';
-import { setupWide, shapeAt, wideRocks, wideRelief, wideStep } from './widecrawl.js';
+import { setupWide, shapeAt, wideRocks, wideRelief, wideStep, pieceWater } from './widecrawl.js';
 import { SP } from './wide_setpieces.js';
 
 export const ID = 'jungle';
@@ -163,7 +163,7 @@ function nearestOnPaths(x, z) {
   for (const p of BUILT) for (const q of p.pts) { const d = Math.hypot(q.x - x, q.z - z); if (!best || d < best.d) best = { d, h: q.h, path: p }; }
   return best;
 }
-const TRAIL_GRADE = { green: 0.22, blue: 0.3, black: 0.34, dblack: 0.36 };
+const TRAIL_GRADE = { green: 0.22, blue: 0.3, black: 0.34, dblack: 0.36, tblack: 0.36 };
 function buildPath(def) {
   const isRoad = def.kind === 'road';
   let pts = catmull(def.pts, isRoad ? 2 : 1, !!def.closed);
@@ -202,6 +202,8 @@ function buildPath(def) {
     const q = nearestOnPaths(pts[i].x, pts[i].z);
     if (q && q.path.kind === 'road' && q.d < q.path.width / 2 + 1.5) fixed[i] = q.h;
   }
+  // (triple black: points held at a given height, Riptide Ravine's run through the surf)
+  if (def.fixH) pts.forEach((q, i) => { if (Number.isNaN(fixed[i])) { const v = def.fixH(q); if (v !== undefined) fixed[i] = v; } });
   const maxG = def.maxGrade ?? (isRoad ? (def.surface === 'paved' ? 0.1 : 0.16) : TRAIL_GRADE[def.diff]);
   const win = def.win ?? (isRoad ? (def.surface === 'paved' ? 12 : 8) : 8);
   let hs = profileFrom(pts, raw, win, maxG, fixed, !!def.closed);
@@ -481,6 +483,46 @@ export const TRAILS = [
       SP('The Pinch', 'squeeze', 18, { w: [5.2, 5.2], gates: 2, side: -1, gap: 11 }),
       SP('Plunge Pools', 'potholes', 22, { gap: 11 }),
     ] } }),
+  // ---- triple black diamond (2026-12-04): a step past the double blacks; the winch is expected ----
+  // Caldera Wall: from the north coast road up four switchback legs on the volcano's north flank, along
+  // the old caldera wall at 80 m and down its eastern spur to Fern Gully Track. Spatter, scoria, a winch
+  // wall, a knife-edge shelf over the drop, a twin-boulder choke, a lava tube, big ledges, a chute.
+  buildPath({ name: 'Caldera Wall', kind: 'trail', diff: 'tblack', width: 5.6, mat: 'basalt', maxGrade: 0.3, win: 6,
+    pts: [fromCoast(-1.71), [-28, -314], [20, -304], [50, -296], [56, -284], [20, -278], [-25, -271], [-52, -262], [-56, -250], [-35, -243], [5, -238], [45, -230], [80, -224], [115, -219], [150, -213], [185, -205], [215, -201], roadNear(FERN, 246, -206)],
+    cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
+    crawl: { base: [5.5, 5.5], start: 22, pieces: [
+      SP('Bomb Garden', 'field', 24, { style: 'angular', big: 0.2, slab: 0.12, density: 1.15 }),
+      SP('Caldera Steps', 'stairs', 22, { treads: 5, lip: [0.46, 0.62], gap: 10 }),
+      SP('Ledge Ladder', 'ledges', 24, { gap: 60 }), // (round the first hairpin)
+      SP('Spatter Twist', 'twist', 22, { tilt: 0.36, kick: [0.34, 0.48], gap: 10 }),
+      SP('The Anvil', 'wall', 26, { gap: 8 }),
+      SP("Dragon's Back", 'spine', 24, { height: 1.8, crest: [0.35, 0.85], gap: 28 }), // (round the second)
+      SP('Twin Choke', 'choke', 24, { w: [4.4, 4.4], pinch: 2.5, ramp: [0.44, 0.58, 0.7], rise: 1.0, gap: 10 }),
+      SP('Knife Ridge', 'shelf', 28, { w: [4.4, 4.4], tilt: [0.42, -0.3], kick: [0.34, 0.5], dropK: 2.4, gap: 10 }),
+      SP('Tube Crawl', 'tube', 26, { depth: 2.2, clear: 2.9, gap: 10 }),
+      SP('Fissure Step', 'crack', 20, { opening: [0.8, 0.95], deep: 0.6, gap: 10 }),
+      SP('Cinder Chute', 'drop', 20, { height: 2.6, lip: 0.6, grade: 0.6, gap: 10 }),
+      SP('Ash Pits', 'potholes', 22, { depth: [0.8, 1.1], lip: 0.34, gap: 10 }),
+    ] } }),
+  // Riptide Ravine: from the west end of Crescent Beach out into the surf round the point, ashore through
+  // a mangrove bog, over the coast road and up a jungle ravine to Ember Pass Road: reef and rip channel
+  // under the waves, deep mud with rock in it, a waterfall climb, a banyan squeeze, a hanging shelf.
+  buildPath({ name: 'Riptide Ravine', kind: 'trail', diff: 'tblack', width: 5.6, mat: 'river', maxGrade: 0.32, win: 6,
+    pts: [roadNear(BAY_BEACH, -140, 303), [-152, 314], [-175, 325], [-205, 328], [-229, 316], [-240, 302], [-238, 282], [-232, 262], [-226, 230], [-218, 210], [-200, 194], [-175, 182], [-145, 175], [-115, 172], [-85, 166], [-55, 160], [-25, 157], [5, 152], roadNear(MOUNTAIN, 30, 145)],
+    fixH: (q) => (q.s > 8 && q.s < 102 ? -0.42 : undefined), // (through the surf)
+    cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
+    crawl: { base: [5.5, 5.5], start: 24, pieces: [
+      SP('Reef Break', 'field', 24, { style: 'mixed', big: 0.2, slab: 0.22, density: 1.2 }),
+      SP('Rip Channel', 'potholes', 22, { depth: [0.4, 0.55], radius: [1.6, 2.2], n: 8, lip: 0.34, gap: 11 }), // (water over 1 m at most: src/vehicle.js tows a truck out of deeper)
+      SP('Mangrove Bog', 'bog', 28, { dip: 0.15, gap: 47 }),
+      SP('Jungle Gutter', 'wedge', 22, { w: [4.6, 4.6], fall: -0.6, depth: 1.9, gap: 46 }), // (past the coast road crossing)
+      SP('Banyan Squeeze', 'squeeze', 22, { w: [5.2, 5.2], gates: 2, opening: [2.5, 2.6], floor: [0.4, 0.5], wall: [1.8, 3.6], gap: 10 }),
+      SP('Washout', 'holes', 18, { depth: [0.75, 0.95], hump: 0.45, pitch: 2.7, gap: 10 }),
+      SP('Liana Slab', 'slab', 26, { rise: 3.4, lip: [0.3, 0.48], crack: [0.34, 0.52], gap: 10 }),
+      SP('The Cascade', 'cascade', 32, { gap: 10 }),
+      SP('Hanging Shelf', 'shelf', 26, { w: [4.4, 4.4], tilt: [0.42, -0.28], kick: [0.34, 0.5], dropK: 2.0, gap: 10 }),
+      SP('Top Out', 'crest', 18, { height: 2.8, gap: 10 }),
+    ] } }),
 ];
 // wide crawls: corridor widths, lines, cruxes (src/maps/widecrawl.js); the shoulder is where the corridor edge fades into the ground
 const WIDE_SHOULDER = 5;
@@ -540,6 +582,7 @@ const RELIEF = {
   blue:   { lumps: 0.1, ruts: 0, holes: [8, 0.3, 0.12, 1.0], embed: { every: 1.8, size: [0.35, 0.85], proud: [0.07, 0.18] }, rubble: 2.5 },
   black:  { lumps: 0.13, ruts: 0, holes: [7, 0.3, 0.14, 1.0], embed: { every: 1.4, size: [0.4, 1.0], proud: [0.1, 0.25] }, rubble: 2.2 },
   dblack: { lumps: 0.1, ruts: 0, holes: [7, 0.3, 0.12, 1.0], embed: { every: 1.6, size: [0.4, 1.0], proud: [0.1, 0.22] }, rubble: 2.2 },
+  tblack: { lumps: 0.1, ruts: 0, holes: [7, 0.3, 0.14, 1.0], embed: { every: 1.6, size: [0.4, 1.0], proud: [0.1, 0.22] }, rubble: 2.2 },
 };
 const bump = (d, r) => (d >= r ? 0 : (1 - (d / r) ** 2) ** 2);
 
@@ -550,13 +593,17 @@ const WIDE_EMBED = {
   blue:   { every: 1.8, size: [0.4, 1.0], proud: [0.08, 0.2] },
   black:  { every: 1.6, size: [0.45, 1.0], proud: [0.1, 0.22] },
   dblack: { every: 1.5, size: [0.5, 1.1], proud: [0.1, 0.22] },
+  tblack: { every: 1.5, size: [0.5, 1.1], proud: [0.12, 0.22] },
 };
 const MUD_SINK_J = 0.3, MUD_RUTS = 0.06; // (old ruts baked into the floor; src/mud.js adds the live ones)
 // basalt: the old lava flow round Lava Point (dark rock, boulder fields)
 export const BASALT = { x: 330, z: -215, r: 120 };
 const inBasalt = (x, z) => Math.hypot(x - BASALT.x, z - BASALT.z) < BASALT.r - 12 * fbm(x * 0.03, z * 0.03, 2);
 
-function bake() {
+// skip / box / rec (2026-12-04, the triple blacks): bake only the box of vertices with the paths in
+// `skip` left out, recording every vertex whose height or path differs from the full bake in `rec`
+// (the ground as it was before those paths: see TBLACK_PRE)
+function bake(skip = null, box = null, rec = null) {
   const B = 8, nb = Math.ceil(SIZE / B);
   const bins = Array.from({ length: nb * nb }, () => []);
   const binSeg = (pts, reach, id) => {
@@ -577,9 +624,9 @@ function bake() {
   const cHw = new Float64Array(NP), cNat = new Float64Array(NP); // wide crawls: half-width on this side, natural ground at the centre
   const REACH = PATHS.map(reachOf);
   let vid = 0;
-  for (let ix = 0; ix <= RES; ix++) {
+  for (let ix = box ? box[0] : 0; ix <= (box ? box[1] : RES); ix++) {
     const x = -SIZE / 2 + ix * CELL;
-    for (let iz = 0; iz <= RES; iz++) {
+    for (let iz = box ? box[2] : 0; iz <= (box ? box[3] : RES); iz++) {
       const z = -SIZE / 2 + iz * CELL, idx = ix * N1 + iz;
       const th = Math.atan2(z, x), c = coastR(th) - Math.hypot(x, z), beach = beachW(th);
       let h = baseHeight(x, z) + lumps(x, z, 0.12) * smooth(10, 40, c) * (1 - 0.7 * beach);
@@ -608,7 +655,7 @@ function bake() {
       vid++; touched.length = 0;
       for (let k = 0; k < bin.length; k += 2) {
         const pi = bin[k];
-        if (pi < 0) continue;
+        if (pi < 0 || (skip && skip.has(pi))) continue;
         const p = PATHS[pi], i = bin[k + 1], a = p.pts[i - 1], b = p.pts[i];
         const ex = b.x - a.x, ez = b.z - a.z, L2 = ex * ex + ez * ez || 1;
         let t = ((x - a.x) * ex + (z - a.z) * ez) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -627,7 +674,7 @@ function bake() {
       for (const pi of touched) if (cD[pi] !== Infinity && PATHS[pi].kind === 'road' && cD[pi] < PATHS[pi].width / 2 + 1) onRoadTread = true;
       // (a wide crawl scores by how far inside its corridor the vertex is, as a narrow one did)
       for (const pi of touched) { if (cD[pi] === Infinity) continue; const P_ = PATHS[pi], score = cD[pi] - (P_.kind === 'road' ? 1.5 : P_.wide && !onRoadTread ? cHw[pi] - P_.width / 2 : 0); if (!best || score < best.score) best = { d: cD[pi], pi, lat: cLat[pi], s: cS[pi], ph: cH[pi], hw: cHw[pi], score }; }
-      let pathId = -1, sink = 0, vRut = 0;
+      let pathId = -1, sink = 0, vRut = 0, trailWater = -1e9;
       const hNat = h; // the ground before any path (a wide crawl's corridor follows its cross-slope)
       if (best) {
         let num = 0, den = 0, W = 0, under = Infinity;
@@ -659,7 +706,7 @@ function bake() {
             } else surf += lumps(x, z, 0.025); // sand
           } else {
             const ends = onRoadTread ? 0 : smooth(0, 12, Math.min(cc.s, q.length - cc.s)), rl = RELIEF[q.diff]; // (no crawl relief on a road's tread: a crawl crossing a road leaves it smooth)
-            const rough = { green: 0.14, blue: 0.22, black: 0.28, dblack: 0.16 }[q.diff];
+            const rough = { green: 0.14, blue: 0.22, black: 0.28, dblack: 0.16, tblack: 0.16 }[q.diff];
             surf += fbm(x * 0.45, z * 0.45, 2) * rough * ends + lumps(x, z, rl.lumps) * ends;
             if (rl.ruts) surf -= rl.ruts * (0.65 + 0.7 * fbm(x * 0.11 - 4, z * 0.11 + 8, 2)) * (bump(Math.abs(cc.lat - 0.82), 0.62) + bump(Math.abs(cc.lat + 0.82), 0.62)) * ends;
             surf += potholes(x, z, rl.holes[0], rl.holes[1], rl.holes[2], rl.holes[3], cc.pi * 17) * ends;
@@ -715,12 +762,16 @@ function bake() {
               if (sh.rock) mat = MAT.ROCK;
               else if (sh.zone === 'garden' || sh.zone === 'holes') { mat = n > 0.25 ? MAT.ROCK : MAT.DIRT; tone = Math.max(tone, 170); }
               else tone = Math.max(tone, 70);
+              // (triple black pieces: a bog's mud over its firm floor, src/mud.js; a cascade's stream and pool)
+              if (sh.mud > 0.02) { sink = sh.mud; h -= sink; mat = MAT.MUD; tone = Math.round(clamp(0.4 + 0.3 * n, 0, 1) * 255); }
+              if (sh.wet) trailWater = h + 0.1;
+              if (sh.pool > -1e8) trailWater = Math.max(trailWater, best.ph + sh.pool);
             }
           }
         }
       }
       // the low-flow channel cuts through everything, fords and crawl treads included; the pool
-      let water = -1e9;
+      let water = trailWater;
       if (rv) {
         // (on a crawl tread the channel is a shallow dip cut into the tread itself, never a trench)
         if (rd < RIVER.chanW) h = Math.min(h, pathId >= ROADS.length ? h - 0.45 * channelCut(rd) : rv.h - channelCut(rd));
@@ -732,9 +783,11 @@ function bake() {
       if (water > h) { mat = MAT.WATER; tone = 0; }
       else if (h < SEA.y + 0.02) { mat = MAT.WATER; tone = 0; }
       else if (mat === MAT.SAND && h < 0.42 && c < 60) tone = Math.max(tone, Math.round(200 * smooth(0.42, 0.12, h))); // wet sand at the waterline
+      if (rec) { if (Math.fround(h) !== GRID.h[idx] || pathId !== GRID.path[idx]) rec.push({ idx, h, vis: h + sink + vRut, mat, path: pathId, tone }); continue; }
       GRID.h[idx] = h; GRID.vis[idx] = h + sink + vRut; GRID.mat[idx] = mat; GRID.path[idx] = pathId; GRID.tone[idx] = tone;
     }
   }
+  if (rec) return;
   // off the paths the ground follows the slope: bare rock on cliffs and the lava flow, scree, earth
   for (let ix = 1; ix < RES; ix++) for (let iz = 1; iz < RES; iz++) {
     const idx = ix * N1 + iz, m = GRID.mat[idx];
@@ -749,6 +802,31 @@ function bake() {
   }
 }
 bake();
+// The ground as it was before the triple blacks, wherever they changed it: generateRocks puts it back
+// while it runs the map's shared rock stream (scattered boulders, tide pools, the older crawls' relief),
+// so every rock that stream placed before they were added is placed again just as it was (or dropped,
+// if it now stands on one of them). Checked by test/shots: the other trails' rock hashes stay put.
+const TBLACK_IDS = new Set(PATHS.map((p, i) => (p.diff === 'tblack' ? i : -1)).filter((i) => i >= 0));
+const TBLACK_PRE = [];
+for (const pi of TBLACK_IDS) {
+  const P = PATHS[pi], m = P.maxHalf + P.shoulder + 3, cl = (v) => clamp(Math.round((v + SIZE / 2) / CELL), 0, RES);
+  const box = [cl(Math.min(...P.pts.map((q) => q.x)) - m), cl(Math.max(...P.pts.map((q) => q.x)) + m), cl(Math.min(...P.pts.map((q) => q.z)) - m), cl(Math.max(...P.pts.map((q) => q.z)) + m)];
+  bake(TBLACK_IDS, box, TBLACK_PRE);
+}
+const tblackSwap = () => { for (const r of TBLACK_PRE) { const i = r.idx, h = GRID.h[i], v = GRID.vis[i], mt = GRID.mat[i], pa = GRID.path[i], to = GRID.tone[i]; GRID.h[i] = r.h; GRID.vis[i] = r.vis; GRID.mat[i] = r.mat; GRID.path[i] = r.path; GRID.tone[i] = r.tone; r.h = h; r.vis = v; r.mat = mt; r.path = pa; r.tone = to; } };
+const TBLACK_MASK = new Uint8Array(N1 * N1);
+for (const r of TBLACK_PRE) TBLACK_MASK[r.idx] = 1;
+// is a rock (centre x, z, reaching rr) on ground the triple blacks changed?
+const onTblackGround = (x, z, rr) => {
+  const m = Math.ceil(rr / CELL) + 1, cx = Math.round((x + SIZE / 2) / CELL), cz = Math.round((z + SIZE / 2) / CELL);
+  for (let dx = -m; dx <= m; dx++) for (let dz = -m; dz <= m; dz++) { const ix = cx + dx, iz = cz + dz; if (ix >= 0 && iz >= 0 && ix <= RES && iz <= RES && TBLACK_MASK[ix * N1 + iz]) return true; }
+  return false;
+};
+// the water the triple blacks' pieces hold (a cascade's stream and plunge pool), drawn with the creek
+// (src/art/jungle/water.js): { ribbons: [{ pts: [{ x, y, z }], half }], pools: [{ x, y, z, r }] }
+export const TRAIL_WATER = { ribbons: [], pools: [] };
+for (const t of TRAILS) if (t.pieces && t.diff === 'tblack') { const w = pieceWater(t, heightAt); TRAIL_WATER.ribbons.push(...w.ribbons); TRAIL_WATER.pools.push(...w.pools); }
+const rockReach = (r) => { let m = 0; for (let i = 0; i < r.pts.length; i += 3) m = Math.max(m, Math.hypot(r.pts[i], r.pts[i + 2])); return m; };
 
 // clearance from every drivable path, on the baked grid (path ids), plus the pads
 function clearOfPaths(x, z, margin) {
@@ -869,7 +947,9 @@ export function generateRocks() {
       const K = rockKit(rng(9150 + TRAILS.indexOf(t)), heightAt), Rw = rng(9160 + TRAILS.indexOf(t));
       // step-up bands across a wide staircase (one slab per lane), the tread grade taken before each step
       if (t.steps) for (const st of t.steps) wideStep(t, st, (pathPoint(t, st.s - 1).h - pathPoint(t, st.s - 3).h) / 2, K, Rw, rocks, heightAt);
-      wideRocks(t, K, Rw, { stepCap, grade, heightAt, skip: (x, z) => inWater(x, z) || onRoadCell(x, z), nearRoad });
+      // (a triple black's rock stands in its surf, ford and pool too: only deep water is left bare)
+      const skip = t.diff === 'tblack' ? (x, z) => heightAt(x, z) < -1.1 || onRoadCell(x, z) : (x, z) => inWater(x, z) || onRoadCell(x, z);
+      wideRocks(t, K, Rw, { stepCap, grade, heightAt, skip, nearRoad });
       for (const r of K.rocks) rocks.push(r);
       continue;
     }
@@ -911,6 +991,9 @@ export function generateRocks() {
       if (R() < 0.65) { const sd = R() < 0.5 ? -1 : 1, r = shape(0.5 + R() * 0.9, 0.8); const cpos = sd * (hw + 0.3 + reach(r, -nx * sd, -nz * sd) * (0.9 + R() * 0.3)); const x = p.x + nx * cpos, z = p.z + nz * cpos; if (clearOfPaths(x, z, 0.4) || inBasalt(x, z)) put(r, x, z, true); }
     }
   }
+  // (from here the shared stream runs on the ground as it was before the triple blacks: TBLACK_PRE)
+  const shared0 = rocks.length;
+  tblackSwap();
   // the creek: rounded boulders strewn along its floor and banks, clear of the crawl and fords
   for (let s = 6; s < RIVER.length - 30; s += 2.2) {
     const p = riverAt(s), lat = (R() * 2 - 1) * (RIVER.bedW + 3), x = p.x - p.tz * lat, z = p.z + p.tx * lat;
@@ -945,7 +1028,9 @@ export function generateRocks() {
   // ---- ground relief: embedded rocks in the crawl treads and rubble beside them (own stream) ----
   const E = rockKit(rng(4711), heightAt), R2 = rng(4712);
   const ledges = rocks.filter((r) => r.ledge);
+  let relief0 = -1;
   for (const t of TRAILS) {
+    if (t.diff === 'tblack' && relief0 < 0) { relief0 = E.rocks.length; tblackSwap(); } // (back on today's ground for the triple blacks' own)
     const rl = RELIEF[t.diff], e = rl.embed, hw = t.width / 2;
     const nearLedge = (x, z) => ledges.some((r) => Math.hypot(r.x - x, r.z - z) < 4.2);
     if (t.wide) {
@@ -975,7 +1060,11 @@ export function generateRocks() {
       E.embedded(x, z, 0.4 + R2() * 0.7, 0.08 + R2() * 0.17);
     }
   }
-  for (const r of E.rocks) rocks.push(r);
+  if (relief0 < 0) { relief0 = E.rocks.length; tblackSwap(); }
+  // the shared stream's rocks that land on the triple blacks' ground are dropped (the rest are as they were)
+  const kept = rocks.filter((r, i) => i < shared0 || !onTblackGround(r.x, r.z, rockReach(r)));
+  rocks.length = 0; rocks.push(...kept);
+  E.rocks.forEach((r, i) => { if (i >= relief0 || !onTblackGround(r.x, r.z, rockReach(r))) rocks.push(r); });
   return rocks;
 }
 // step-up slab across a crawl (after maps/crawl.js stepSlab): its front face stands `rise` above
