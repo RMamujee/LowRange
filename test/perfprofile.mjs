@@ -10,7 +10,8 @@
 //               (quality: auto | low | medium | high | none = the build's default)
 //   GPU=1 asks for the real GPU (D3D11); default is the tests' SwiftShader software GL, whose GPU
 //   numbers are a CPU rasteriser's (fill-rate bound; trust ratios and draw-call / pixel counts, not ms).
-//   SECS=10 measuring time after a 4 s warm-up; HEADED=1 runs a visible window.
+//   SECS=10 measuring time after a 4 s warm-up; HEADED=1 runs a visible window. QS='&time=0&lights=2'
+//   adds to the page's query (time of day, headlights).
 import { chromium } from 'playwright';
 
 const PORT = process.env.PORT || 4173;
@@ -112,7 +113,7 @@ for (const map of maps) {
     cdp.on('Network.loadingFinished', (e) => { bytes += e.encodedDataLength; });
     if (v.cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: v.cpu });
     const t0 = Date.now();
-    await page.goto(`http://localhost:${PORT}/?map=${map}&go=1`);
+    await page.goto(`http://localhost:${PORT}/?map=${map}&go=1${process.env.QS || ''}`);
     await page.waitForFunction(() => window.__game && window.__game.car && !document.getElementById('loading'), null, { timeout: 300000, polling: 100 });
     const loadMs = Date.now() - t0;
     const hasTq = await page.evaluate(wrapAll);
