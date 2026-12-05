@@ -113,6 +113,7 @@ export class RemoteTruck {
     // pools and beams are shader lamps lit for the local truck alone (src/daynight/sky.js), so a remote
     // truck adds no light.
     this.lamps = { brake: 0, handbrake: false, lights: 0 };
+    this.hi = false; // [daynight] high beam, from the peer's hello / info and 'beam' messages (session.js)
     this.tag = null; this.name = '';
     this.tagY = (spec.chassis.size[1] / 2) + 1.9;
     this.noOutline = noOutline;
@@ -175,7 +176,7 @@ export class RemoteTruck {
     const d = this.puppet.dt;
     d.gear = s.flags & 2 ? -1 : 0; d.running = !!(s.flags & 4);
     this.lamps.brake = s.flags & 1 ? 1 : 0;
-    this.lamps.lights = s.flags & 64 ? 1 : 0; // [daynight] F.LIGHTS (the beam is not sent: 128 is the rear winch's flag)
+    this.lamps.lights = s.flags & 64 ? (this.hi ? 2 : 1) : 0; // [daynight] F.LIGHTS on / off; low or high from this.hi
     const cp = camera?.position;
     const dist = cp ? Math.hypot(cp.x - s.p.x, cp.y - s.p.y, cp.z - s.p.z) : 0;
     _sph.center.set(s.p.x, s.p.y, s.p.z);

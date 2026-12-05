@@ -4,7 +4,8 @@
 // the rear winch goes through encodeState / decodeState; a RemoteTruck draws the result beside the
 // local truck. Checks: studs survive the checks and are on the remote truck's wheels, the flag byte
 // carries F.LIGHTS (64) and F.REAR (128) at the same size, an older client's mask (63) keeps the old
-// bits, the remote truck's head lenses light, no console errors. RemoteTruck / sampleTruck / the
+// bits, the remote truck's head lenses light, brighter on high beam (rt.hi, set from the peer's
+// hello / 'beam' message), no console errors. RemoteTruck / sampleTruck / the
 // protocol are the game's; only the room plumbing (test/net_browser.mjs) is left out.
 //   CHROME=<chrome.exe> PORT=<port> node test/net_look.mjs [shotdir]     (a dev server; ?map=snow at midnight)
 import { chromium } from 'playwright';
@@ -42,7 +43,12 @@ const r = await page.evaluate(async () => {
   // lights off: the bit clears
   const s2 = Sm.sampleTruck(car, P.newSnap(), { running: true, lights: 0 }), o2 = P.newSnap(), n2 = P.encodeState(s2, buf); P.decodeState(buf.subarray(0, n2), o2);
   rt.update(o2, g.gfx.camera, null, 0.016); const off = rt.lamps.lights; rt.update(o, g.gfx.camera, null, 0.016);
-  return { hasStuds: h.car.studs === true && !!spec.tire.studs, notTrue, n, hookedSize: P.STATE_BYTES_HOOKED, ok, flags: o.flags, F: P.F, old: o.flags & 63, lights: rt.lamps.lights, off, headLit: lit.headLit, headPanes: lit.headPanes, studs };
+  // [daynight] low / high beam: from the peer's hello / 'beam' message (session.js sets rt.hi), not the flag byte
+  const glow = () => Math.max(...rt.view.lamps.headMats.map((m) => m.emissiveIntensity));
+  rt.hi = false; rt.update(o, g.gfx.camera, null, 0.016); const low = { lights: rt.lamps.lights, glow: glow() };
+  rt.hi = true; rt.update(o, g.gfx.camera, null, 0.016); const high = { lights: rt.lamps.lights, glow: glow() };
+  rt.hi = false; rt.update(o, g.gfx.camera, null, 0.016);
+  return { hasStuds: h.car.studs === true && !!spec.tire.studs, notTrue, n, hookedSize: P.STATE_BYTES_HOOKED, ok, flags: o.flags, F: P.F, old: o.flags & 63, lights: rt.lamps.lights, off, headLit: lit.headLit, headPanes: lit.headPanes, studs, low, high };
 });
 check(r.hasStuds, 'a hello with studs: checkMsg keeps them and the remote spec has studded tyres');
 check(r.notTrue.every((v) => !v), `studs that are not a literal true (or absent) draw plain tyres (${r.notTrue})`);
@@ -50,7 +56,8 @@ check(r.studs >= 4, `the remote truck's wheels carry the stud meshes (${r.studs}
 check(r.ok && r.n === r.hookedSize, `a hooked snapshot is the same size as before (${r.n} bytes) and decodes`);
 check((r.flags & r.F.LIGHTS) && (r.flags & r.F.REAR) && (r.flags & r.F.HOOKED) && (r.flags & r.F.TAUT) && (r.flags & r.F.RUNNING), `headlights (64) and a rear line (128) ride in the flag byte with the older bits (flags ${r.flags})`);
 check(r.old === (r.F.HOOKED | r.F.TAUT | r.F.RUNNING), `an older client's mask (63) reads a running truck on a taut line, lights off (${r.old})`);
-check(r.lights === 1 && r.off === 0, `the remote truck's lamps follow the flag: on with it (${r.lights}), off without (${r.off}); high beam reads as on`);
+check(r.lights === 1 && r.off === 0, `the remote truck's lamps follow the flag: on with it (${r.lights}), off without (${r.off})`);
+check(r.low.lights === 1 && r.high.lights === 2 && r.high.glow > r.low.glow, `told high beam, its lenses glow brighter than on low (${r.low.glow} -> ${r.high.glow})`);
 check(r.headLit > 0 && r.headLit === r.headPanes, `its head lenses light (${r.headLit} of ${r.headPanes})`);
 if (shots) {
   await page.evaluate(async () => {

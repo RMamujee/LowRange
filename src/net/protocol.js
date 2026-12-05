@@ -27,7 +27,8 @@ export const STATE_BYTES = BASE;
 export const STATE_BYTES_HOOKED = BASE + 12 + 2;
 // Two flags added after PROTO 1 shipped, same size, same version: a client from before them masks the
 // flags byte to the six older bits and never sees either.
-// [daynight] LIGHTS: headlights on (low and high beam look alike on another player's truck; there, lights look off).
+// [daynight] LIGHTS: headlights on (there, lights look off). Low or high beam is not in the byte: hello / info
+// carry `hi` and a 'beam' message says when it changes (see checkMsg).
 // [winch] REAR: the line comes out of the sender's rear winch (there, it is drawn from the front as before).
 // The byte is now full.
 export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32, LIGHTS: 64, REAR: 128 };
@@ -225,7 +226,7 @@ export function checkMsg(raw, ids = new Set()) {
       if (v !== PROTO) return { t, v }; // another version: only its version number is read
       const map = typeof m.map === 'string' && MAPS_OK.has(m.map) ? m.map : null;
       // rear: the sender's game knows the REAR snapshot flag (an older client sends no such field)
-      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud), rear: m.rear === true };
+      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud), rear: m.rear === true, hi: m.hi === true }; // hi: high beam (only a literal true)
     }
     case 'full': case 'bye': return { t };
     case 'bad': return { t, v: int(m.v, 0, 1e6) ?? 0 };
@@ -244,6 +245,9 @@ export function checkMsg(raw, ids = new Set()) {
       return out;
     }
     case 'mud': { const mud = checkMud(m); return mud ? { t, ...mud } : null; }
+    // [daynight] the sender's own headlights went to high beam (hi true) or off it; on / off rides in F.LIGHTS.
+    // Added after PROTO 1 shipped: an older client drops an unknown type, so its view of the lights is unchanged.
+    case 'beam': return typeof m.hi === 'boolean' ? { t, hi: m.hi } : null;
     case 'line': { // who a player's line is hooked to (for drawing it on everyone's screen)
       const target = m.target === null || m.target === undefined ? null : isPeerId(m.target) ? m.target : undefined;
       if (target === undefined) return null;

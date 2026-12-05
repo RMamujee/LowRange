@@ -23,6 +23,7 @@ import { PEER_MARKS } from '../hud/mapview.js';
 const NAME_KEY = 'lowrange.net.name';
 const ROOM_KEY = 'lowrange.net.room';        // sessionStorage: stay in the room across a map switch (page reload) in this tab
 const SEND_EVERY = 0.05;                     // s: 20 Hz
+const BEAM_EVERY = 250;                       // ms between 'beam' messages at most ([daynight]; the newest state goes out after)
 const MUD_EVERY = 500, MUD_FAST = 100;       // ms between mud messages: 2 Hz while it changes; a wash / respawn goes out at once
 const WEB_URL = 'https://lowrange.vercel.app/'; // invite links from the desktop app point at the web build
 const fmtTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -42,7 +43,7 @@ export function createSession(ctx) {
     remotes: new Map(), colors: new Map(), nextColor: 0, bests: new Map(),
     sendAcc: 0, seq: 0, cfg: 0, carKey: '', snap: newSnap(), buf: new Uint8Array(STATE_BYTES_HOOKED),
     ask: null, line: null, req: null, tow: null, uiT: 0, healthAt: 0, watch: null, frustum: newFrustum(),
-    mudRaw: { body: 0, tyre: 0, dry: 0 }, mudQ: { b: 0, w: 0, d: 0 }, mudSent: { b: 0, w: 0, d: 0 }, mudAt: -1e9,
+    mudRaw: { body: 0, tyre: 0, dry: 0 }, mudQ: { b: 0, w: 0, d: 0 }, mudSent: { b: 0, w: 0, d: 0 }, mudAt: -1e9, hiSent: false, hiAt: -1e9,
   };
 
   // ---------------- the local truck's look, as sent
@@ -59,9 +60,19 @@ export function createSession(ctx) {
     const r = ctx.getMud?.(S.mudRaw);
     return r ? mudWire(r.body, r.tyre, r.dry, S.mudQ) : null;
   }
+  // [daynight] the local headlights on high beam
+  function myHi() { const inp = ctx.getInput?.(); return !!inp && (inp.lights | 0) === 2; }
   function me() {
     const q = myMud();
-    return { name: S.name, map: ctx.mapId, car: myCar(), run: '', mud: q ? { b: q.b, w: q.w, d: q.d } : undefined };
+    // hi: hello / info carry the beam as it is now (S.hiSent is left alone: a 'beam' still goes out to the others)
+    return { name: S.name, map: ctx.mapId, car: myCar(), run: '', mud: q ? { b: q.b, w: q.w, d: q.d } : undefined, hi: myHi() };
+  }
+  // [daynight] per frame: a 'beam' message when the local beam goes to or off high, at most 4 a second
+  function sendBeam(room, now) {
+    const hi = myHi();
+    if (hi === S.hiSent || now - S.hiAt < BEAM_EVERY) return;
+    S.hiSent = hi; S.hiAt = now;
+    room.send({ t: 'beam', hi });
   }
   // per frame: a 'mud' message when the levels changed (by a whole percent), at most 2 a second, or
   // within 0.1 s when the truck was cleaned (a wash, a respawn, a new truck)
@@ -118,7 +129,7 @@ export function createSession(ctx) {
       const kind = new URLSearchParams(location.search).get('net') === 'loop' ? 'loop' : 'p2p';
       const t = await createTransport(kind, { roomId: 'room-' + code, password: 'lowrange-' + code, onError });
       S.transport = t; S.code = code;
-      S.room = new Room({ transport: t, me, ids: IDS, on: { join: onJoin, leave: onLeave, info: onInfo, run: onRun, tow: onTow, line: () => {}, mud: onMud, full: onFull } });
+      S.room = new Room({ transport: t, me, ids: IDS, on: { join: onJoin, leave: onLeave, info: onInfo, run: onRun, tow: onTow, line: () => {}, mud: onMud, beam: onBeam, full: onFull } });
       S.room.start();
       S.healthAt = performance.now() + 9000;
       S.status = 'In the room. Waiting for players: send them the code or the invite link.';
@@ -204,10 +215,11 @@ export function createSession(ctx) {
     if (p.state === 'version' && !p.warned) { p.warned = true; note('A player is on another game version: reload both games to update', 6); }
     const R = S.remotes.get(p.id);
     if (R && ch?.carChanged) { disposeView(R); }
-    if (R?.view) { R.view.setName(p.name); R.view.setMud(p.mud); }
+    if (R?.view) { R.view.setName(p.name); R.view.setMud(p.mud); R.view.hi = !!p.hi; }
     ui.render();
   }
   function onMud(p) { S.remotes.get(p.id)?.view?.setMud(p.mud); }
+  function onBeam(p) { const v = S.remotes.get(p.id)?.view; if (v) v.hi = p.hi; } // [daynight]
   function onLeave(p, why) {
     if (p.name) note(`${p.name} ${why === 'lost' ? 'lost connection' : why === 'ignored' ? 'was ignored (flooding)' : why === 'full' ? 'could not join (room full)' : 'left'}`);
     if (S.tow?.id === p.id) dropTow(null, true);
@@ -255,6 +267,7 @@ export function createSession(ctx) {
       R.spec = spec; R.carKey = key;
       R.view = new RemoteTruck(ctx.scene, spec, { noOutline: ctx.noOutline, color: colorOf(p.id) });
       R.view.setName(p.name);
+      R.view.hi = !!p.hi; // [daynight] high beam as last told
       R.view.setMud(p.mud, true); // a truck drawn for the first time (a late join, a new rig) shows its mud as it is
       R.fl = hookLocal(spec, 'front');
       R.rl = winchSpec(spec, rigMass(spec), 'rear')?.fl ?? R.fl; // [winch] its rear winch's fairlead (a line with the REAR flag)
@@ -456,7 +469,7 @@ export function createSession(ctx) {
     }
     myCar(); // notices a rig / look change
     if (S.lastCfg !== S.cfg) { S.lastCfg = S.cfg; room.broadcastInfo(); }
-    else sendMud(room, now);
+    else { sendMud(room, now); sendBeam(room, now); }
     PEER_MARKS.length = 0;
     viewFrustum(ctx.camera, S.frustum);
     for (const p of room.peers.values()) {

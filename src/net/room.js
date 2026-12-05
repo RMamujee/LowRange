@@ -22,8 +22,9 @@ export const ROOM = {
 
 export class Room {
   // transport: from createTransport; me(): { name, map, car, run }; ids: Set of rig ids we can draw;
-  // on: { join(p), leave(p), info(p), run(p, m), tow(p, m), line(p, m), mud(p), full(), error(e) }
-  // me() may also give mud: the local truck's mud in the wire form (protocol.mudWire), sent in hello / info
+  // on: { join(p), leave(p), info(p), run(p, m), tow(p, m), line(p, m), mud(p), beam(p), full(), error(e) }
+  // me() may also give mud: the local truck's mud in the wire form (protocol.mudWire), sent in hello / info;
+  // and hi: the local headlights are on high beam ([daynight]; older clients ignore the field)
   constructor({ transport, me, ids, on = {}, now = () => performance.now() }) {
     this.t = transport; this.me = me; this.ids = ids; this.on = on; this.now = now;
     this.peers = new Map();
@@ -44,7 +45,7 @@ export class Room {
   }
 
   // rear: we read the REAR snapshot flag (a line from a rear winch); older clients ignore the field
-  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '', mud: m.mud, rear: true }; }
+  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '', mud: m.mud, rear: true, hi: m.hi === true }; }
   // our name / map / truck changed
   broadcastInfo() { if (!this.left) this.t.sendMsg(this.hello('info')); }
 
@@ -56,7 +57,7 @@ export class Room {
     const p = {
       id, name: '', map: null, car: null, v: null, state: 'connecting', ping: null, joinedAt: now, lastSeen: now,
       buf: new SnapBuffer(), bState: new Bucket(ROOM.STATE_RATE, ROOM.STATE_BURST), bMsg: new Bucket(ROOM.MSG_RATE, ROOM.MSG_BURST),
-      line: null, run: '', pinging: false, snaps: 0,
+      line: null, run: '', pinging: false, snaps: 0, hi: false, // hi: its headlights are on high beam ([daynight])
       mud: null, mudNext: null, bMud: new Bucket(ROOM.MUD_RATE, ROOM.MUD_BURST), // its truck's mud { b, w, d } (null: never told: drawn clean)
     };
     this.peers.set(id, p);
@@ -94,7 +95,7 @@ export class Room {
       }
       const first = p.state !== 'ok';
       const carChanged = JSON.stringify(p.car) !== JSON.stringify(m.car);
-      p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run; p.rear = m.rear === true;
+      p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run; p.rear = m.rear === true; p.hi = m.hi === true;
       if (m.mud) { p.mud = m.mud; p.mudNext = null; } // (an older client sends none: its truck stays as it was, clean)
       if (carChanged || first) p.buf.clear();
       if (m.t === 'hello' && first) this.t.sendMsg(this.hello('info'), id); // answer a late joiner's hello with ours
@@ -114,6 +115,7 @@ export class Room {
     }
     if (m.t === 'bye') { this.peerLeave(id, 'left'); return; }
     if (p.state !== 'ok') return;
+    if (m.t === 'beam') { p.hi = m.hi; this.on.beam?.(p); return; } // (each counts against the peer's message bucket)
     if (m.t === 'mud') { p.mudNext = { b: m.b, w: m.w, d: m.d }; this.applyMud(p, this.now()); return; }
     if (m.t === 'run') this.on.run?.(p, m);
     else if (m.t === 'tow') this.on.tow?.(p, m);

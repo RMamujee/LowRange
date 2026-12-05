@@ -9,6 +9,8 @@
 //     only the sender's own truck, an older client's hello without mud
 //  6. rear winch: the REAR snapshot flag round trips, an older decoder (flags & 63) reads the same
 //     packet as a front line, hello / info carry rear: true, an older client's hello reads rear false
+//  7. headlight beam (low / high): hello / info carry hi, a 'beam' message changes only its sender, hostile
+//     values dropped, counted against the message rate limit, an older client's hello reads low beam
 //   node test/net_protocol.mjs
 import { newSnap, encodeState, decodeState, STATE_BYTES, STATE_BYTES_HOOKED, F, checkMsg, cleanText, cleanName, PROTO, MAX_PEERS, Bucket, newRoomCode, parseRoomCode, ROOM_LEN, MSG_MAX_BYTES, mudWire, checkMud } from '../src/net/protocol.js';
 import { Room, ROOM } from '../src/net/room.js';
@@ -330,6 +332,39 @@ function fakeTransport() {
   T.msg({ t: 'hello', v: PROTO, name: 'O', map: 'park', car: { id: 'taco', cfg: 1 } }, 'old');
   check(room.peers.get('new').rear === true && room.peers.get('old').rear === false && room.peers.get('old').state === 'ok', 'a peer that says rear is marked; an older client (no field) is in, marked not');
   check(checkMsg({ t: 'hello', v: PROTO, name: 'x', rear: 'yes' }, IDS)?.rear === false && checkMsg({ t: 'info', v: PROTO, name: 'x', rear: 1 }, IDS)?.rear === false, 'only rear: true counts');
+}
+// ---------------- 7. headlight beam (hi in hello / info and a 'beam' message, added without a version bump)
+{
+  check(checkMsg({ t: 'beam', hi: true }, IDS)?.hi === true && checkMsg(JSON.stringify({ t: 'beam', hi: false }), IDS)?.hi === false, "a 'beam' message carries hi true / false");
+  const bad = [{ t: 'beam' }, { t: 'beam', hi: 1 }, { t: 'beam', hi: 'true' }, { t: 'beam', hi: null }, { t: 'beam', hi: [true] }, { t: 'beam', hi: { valueOf: () => true } }];
+  check(bad.every((m) => checkMsg(m, IDS) === null), 'a beam message whose hi is not a boolean is dropped');
+  const extra = checkMsg({ t: 'beam', hi: true, id: 'other', peer: 'other' }, IDS);
+  check(extra && Object.keys(extra).join() === 't,hi', `extra fields (another player's id) are not passed on (${JSON.stringify(extra)})`);
+  check(checkMsg({ t: 'hello', v: PROTO, name: 'x', hi: true }, IDS)?.hi === true && checkMsg({ t: 'info', v: PROTO, name: 'x', hi: 'yes' }, IDS)?.hi === false && checkMsg({ t: 'hello', v: PROTO, name: 'x' }, IDS)?.hi === false, 'hello / info: only hi: true is high beam; an older client (no field) reads low');
+  let t = 0; const T = fakeTransport(), ev = [];
+  let hi = true;
+  const room = new Room({ transport: T, me: () => ({ name: 'Me', map: 'park', car: { id: 'lc70', cfg: 1 }, hi }), ids: IDS, now: () => t, on: { info: () => {}, leave: () => {}, beam: (p) => ev.push(p.id + ':' + p.hi) } });
+  room.start(); T.join('a'); T.join('b');
+  const h = T.sent.find((x) => x.m.t === 'hello' && x.to === 'a');
+  check(h?.m.hi === true && checkMsg(JSON.parse(JSON.stringify(h.m)), IDS)?.hi === true, 'a newcomer is sent our beam in the hello');
+  T.msg({ t: 'beam', hi: true }, 'a');
+  check(room.peers.get('a').hi === false && ev.length === 0, 'a beam message from a peer before its hello is not heard');
+  T.msg({ t: 'hello', v: PROTO, name: 'A', map: 'park', car: { id: 'taco', cfg: 1 }, hi: true }, 'a');
+  T.msg({ t: 'hello', v: PROTO, name: 'B', map: 'park', car: { id: 'taco', cfg: 1 } }, 'b'); // an older client
+  const pa = room.peers.get('a'), pb = room.peers.get('b');
+  check(pa.hi === true && pb.hi === false && pb.state === 'ok', 'a late joiner says high beam in its hello; an older client is in, on low');
+  T.msg({ t: 'beam', hi: false, id: 'b' }, 'a'); T.msg({ t: 'beam', hi: true, id: 'a' }, 'b');
+  check(pa.hi === false && pb.hi === true && ev.join() === 'a:false,b:true', `a beam message changes only its sender's truck (${ev.join()})`);
+  T.msg({ t: 'beam', hi: 'x' }, 'a');
+  check(pa.hi === false, 'a bad beam message changes nothing');
+  T.msg({ t: 'info', v: PROTO, name: 'A', map: 'park', car: { id: 'taco', cfg: 1 }, hi: true }, 'a');
+  check(pa.hi === true, 'an info carries the beam too');
+  // rate limit: a burst of beam messages at one instant is cut at the message bucket
+  ev.length = 0; t += 10000;
+  for (let i = 0; i < 40; i++) T.msg({ t: 'beam', hi: i % 2 === 0 }, 'b');
+  check(ev.length > 0 && ev.length <= 24, `40 beam messages at once: ${ev.length} heard (the message bucket's burst is 24)`);
+  hi = false; room.broadcastInfo();
+  check(T.sent.at(-1)?.m.t === 'info' && T.sent.at(-1).m.hi === false, 'our info carries the beam as it is now');
 }
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);
