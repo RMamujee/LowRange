@@ -38,7 +38,8 @@
 //   `crawl.cruxes`: a run of distinct, named obstacles on sculpted ground, no lanes and no
 //   transit garden. Built by src/maps/wide_setpieces.js; each piece is a crux entry here (`c.type`).
 import { clamp, smooth, lerp, pathPoint } from './common.js';
-import { pieceCruxes, setupPieces, pieceShape, pieceRocks } from './wide_setpieces.js';
+import { pieceCruxes, setupPieces, pieceShape, pieceRocks, pieceWater } from './wide_setpieces.js';
+export { pieceWater };
 
 // Heights by rating (m above the ground). The new scale is one step up from the old one: green is
 // the old blue, blue the old black, black the old double black, double black harder than anything
@@ -149,9 +150,9 @@ export function setupWide(t, def) {
 // Height offset and flags the cruxes' heightfield parts add at (s, lat) on trail t: off-camber
 // (the whole corridor tilts), cross-axle holes (a staggered pattern over the whole width), a slab
 // (a rock hump across the corridor). zone: the part type under (s, lat), or 'transit' / null.
-const SH = { dh: 0, rock: false, zone: null };
+const SH = { dh: 0, rock: false, zone: null, mud: 0, wet: false, pool: -1e9 }; // (mud / wet / pool: triple black pieces only)
 export function shapeAt(t, s, lat, holeR = 1.25) {
-  SH.dh = 0; SH.rock = false; SH.zone = null;
+  SH.dh = 0; SH.rock = false; SH.zone = null; SH.mud = 0; SH.wet = false; SH.pool = -1e9;
   if (!t.cruxes) return SH;
   for (const c of t.cruxes) {
     if (c.type) { pieceShape(c, s, lat, SH); continue; }
