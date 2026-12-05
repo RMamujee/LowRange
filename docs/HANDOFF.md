@@ -9,7 +9,7 @@ Start from *Open problems* and the *Playtest checklist* near the end of this fil
 Work lands on `main` through feature branches; `git branch -a` shows any not merged yet.
 
 1. `git clone https://github.com/RMamujee/LowRange.git`, then `npm ci` (Node 20+; built and tested here on Node 22 and 24).
-2. `npm run dev` serves http://localhost:5199. Maps: pick in the menu or with `?map=park|race|crawl|jungle|desert` (park is the default).
+2. `npm run dev` serves http://localhost:5199. Maps: pick in the menu or with `?map=park|race|crawl|jungle|desert|snow` (park is the default).
 3. Set the commit identity in the new clone before the first commit, so a private address never reaches this public repo:
    `git config user.name RMamujee` and `git config user.email 133895954+RMamujee@users.noreply.github.com`.
 4. Pushing to `main` deploys to https://lowrange.vercel.app (Vercel project `lowrange`, Vite preset, `npm run build`, output `dist`). Nothing to set up per machine.
@@ -735,6 +735,124 @@ Ledge heights follow the measured square-ledge limits at crawl pace (Cruiser 0.4
 - **View:** `src/desert/view.js` is a map view module (`buildDressing(trees, { scene, camera, sun })`, `update(camera, t, car, dt)`, `clear()`), loaded lazily through main.js's `MAP_VIEWS` seam with the jungle's: the desert dressing, sky and light, dune shading on the terrain mesh, and the sand tyre marks (their own mesh, uploading only the changed range; the dust in `src/fx/tyre_fx.js` marks nothing on the ground). `clear()` runs beside the mud reset (fresh start, trail restart, spawn-point teleport; not a repair in place) and wipes the marks. Plants carry their own `canopy` for `src/cam_clear.js`; camp buildings are `camBlock`; the arch and hoodoos are rock colliders.
 - **Shared-file edits** (small, additive): `terrain.js` (registry entry, import branch, `sandDepthAt` export), `main.js` (`MAP_VIEWS` / `mapView` seam replacing the jungle-only `jungleView` lines, `mapView?.clear?.()` beside each mud reset, menu tagline), `vehicle.js` (DeepSand hooks, sideways cap and compliance on dune sand, sinkage cleared on a rebuild), `gfx/terrain_look.js` (`GRID.look` line in `visualSurface`), `world_view.js` (trailhead sign uses `MAP_NAME`), `test/trails.mjs` (skip `graded: false` trails), `test/spawns.mjs` (desert in the map list). Named places use the generic `MAP.PLACES` mechanism in `spawns.js`.
 
+## Snow and ice (2026-12-04, Brimfrost Valley only)
+
+Two new surfaces, `MAT.SNOW` (10) and `MAT.ICE` (11) in `src/maps/common.js`. Only Brimfrost Valley lays them, and only a map whose `GRID.mat` holds snow builds the deep-snow field, so every other map is numerically as before (see *Tests* for the check against main).
+
+**Grip numbers** (MAT_INFO, then `Vehicle.tyreGrip`):
+
+| Surface | rolling mu | sliding mu (spin or lock) | rr | studded rolling / sliding |
+|---|---|---|---|---|
+| Packed snow (roads, ruts, snow under 0.03 m) | 0.30 | 0.264 (x0.88, as dirt) | 0.025 | 0.336 / 0.296 |
+| Ice (lake, creek, glazed road, glazed rocks) | 0.12 | 0.072 (x0.6) | 0.010 | 0.336 / 0.269 (x0.8) |
+| Fresh powder | 0.24 (packed x `FRESH_MU` 0.8), rising to 0.30 as the track packs | as packed | plus the plough (below) | x1.12, as packed |
+
+The sliding share on ice is the static / sliding difference: a tyre that breaks loose (wheelspin, a locked brake, a slide) drops from 0.12 to 0.07, so it keeps sliding until the driver eases off. It all goes through the normal tyre solve (the same grip rows, traction control, LSD and lockers), with no side path. Studs keep more of their grip when sliding (x0.8: the pins keep scratching).
+
+**Ice**
+- Glazed rocks (`rock.ice` in the map) get their own colliders (`iceHandles` from `buildTerrainPhysics`); `Vehicle.matOf` returns `MAT.ICE` for a tyre on one.
+- Parked trucks: the existing static hold (STICK_V / HOLD_CFM), capped by the ice's grip. On flat ice a parked truck stays put (0 mm in 20 s), on 2 degrees too (0 mm nose up, 0.3 mm side-on). On a 10 degree ice slope (tan 0.18 > 0.12) plain tyres slide about 3 m in 20 s, brakes on, as a real truck would; studded tyres hold 10 and 15 degrees (0.1 mm, 0 mm). The parking brake holds the wheels; it is the tyres that let go.
+- Thin ice that breaks under a truck: **left out**. There is no code for it.
+
+**Deep snow** is not a parallel system: it is the soft-ground machinery of `src/mud.js` (the `MudField` the bogs use) with a second medium, `SNOW`. `terrain.snow` is a second `MudField`, built in `terrain.js` only on a map with snow. `Vehicle.soft` lists the soft fields, and `mudPre` / `mudBelly` / `mudPatches` / `mudWork` loop over them; a tyre is in the first field that bears it. The bog mud's constants, code paths and results are unchanged (`MUD` has neither `packs` nor `lazy`).
+- **Two heights:** `GRID.h` is the firm ground (the physics heightfield), `GRID.vis` the top of the snow (drawn). Snow depth = vis - h. Under 0.03 m there is no soft layer, only the packed-snow surface.
+- **Sinkage and plough:** the bearing modulus is `K` 120 kPa/m at `D0` 0.3 m deep, scaled by D0 / depth (depth at least `DMIN` 0.12), so deep powder is softer. A tyre sinks until the snow bears its load over the footprint. Pushing snow ahead costs `PLOUGH x bw x k x (Z^2 - Zr^2) / 2`, so rolling resistance grows with depth. The Cruiser coasting in neutral from 17.8 km/h: 81.7 m on packed snow, 8.1 m into 0.2 m of powder, 5.1 m into 0.4 m, 3.2 m into 0.6 m.
+- **Tracks stay and pack:** snow hardly springs back (`PLASTIC`: 0.92 of the sinkage stays as the track). Each pass adds pack (`PACK_PASS` 0.35 for a tyre sunk 0.15 m, up to `PACK_MAX` 2). A packed node bears k x (1 + `PACK_K` 0.6 x pack) and grips up to the packed 0.30. Each node remembers which wheel worked it and when (`who` / `rp` / `wp`, `OWN_T` 0.5 s). That way a tyre's own fresh rut is not counted as an old track, but the rear tyres running in the fronts' tracks are. Measured: the rear tyres pay 155 N of compaction to the fronts' 1224 N, and the same line driven a second time rolls 8.2 m where the first pass rolled 5.1 m.
+- **Flotation:** the footprint is the mud's (`FLAT`, `FLAT_AIRED`, `WIDE_AIRED`, from the tyre-pressure air fraction), plus a small grip gain on packed snow when aired down (x1.06 at full air-down). The Cruiser parked, sinkage at 32 / 18 / 10 psi: in 0.2 m of snow 0.185 / 0.170 / 0.146 m; in 0.35 m 0.262 / 0.244 / 0.214 m; in 0.6 m 0.367 / 0.345 / 0.308 m.
+- **Bellying out:** the mud's belly contact, except that packing makes it firmer where churn makes mud softer (`BELLY_K` 40 kPa/m, `BELLY_MU` 0.35). In a 0.7 m drift (25 s at 70% throttle, lockers, low range) the Cruiser gets 32.3 m in, the Rally Sedan 1.9 m.
+- **Digging:** wheelspin past `SPIN0` digs (`DIG` 0.05 m/s per m/s of spin); berms build beside the track (`BERM` 0.3, at most 0.14 m).
+- **Memory:** snow tiles are built lazily and capped (`MAX_TILES` 1500, least recently worked dropped first, about 40 MB at the cap). They are cleared with the mud: `terrain.snow?.clear()` sits beside each `terrain.mud.clear()` in main.js (fresh start, restart, teleport).
+- **Braking** (Cruiser, distances scaled to 50 km/h): tarmac 15.8 m, packed snow 46.2 m, ice with the wheels locked 138.7 m, ice with a light steady pedal (no lock-up) 104.8 m. Studded: locked 45.4 m, light pedal 43.2 m.
+- **Traction on ice** (Cruiser, 0-20 km/h, 1st high): 12.2 s on plain tyres (11.6 s with a gentle throttle, less wheelspin), 3.0 s studded. Split mu (left tyres on ice, right on packed snow, Pickup in 2WD, 8 s at 60%): 10.1 m with the open rear diff, 20.3 m with the rear locker.
+
+**Look and effects**
+- Ground tiles: `snow` and `ice` in `src/gfx/pixeltex.js` (appended to LAYERS; the older tiles' seeds unchanged); ramps in `src/gfx/palette.js`.
+- Tyre effects (`src/fx/tyre_fx.js`): white powder puffs on snow; snow clumps (no splat) and body spray from deep snow.
+- Snow on the truck: the mud coat (`src/fx/mud_coat.js`) in a snow colour (`coatLook()`, set by the snow view). The snow falls off with time and speed (`bodyMud` drops while the coat is snow); mud covers it as before.
+- Tyre tracks in the snow: the desert's `SandMarks` (`src/desert/sandmarks.js`, which now takes options; the defaults are the old values), a blue-grey mark that lasts 600 s.
+- Sound (`src/audio.js`): snow is a soft crunch (the sand and gravel loops), ice the tarmac hum; ice counts as hard ground for tyre scrub.
+
+**Files:** `src/maps/common.js`, `src/mud.js` (`SNOW`, `snowTyre`, `snowWork`, the lazy tiles), `src/vehicle.js` (soft-field loops, ice slide, snow grip), `src/terrain.js` (`terrain.snow`), `src/fx/tyre_fx.js`, `src/fx/mud_coat.js`, `src/desert/sandmarks.js`, `src/audio.js`, `src/gfx/pixeltex.js`, `src/gfx/palette.js`, `src/gfx/terrain_look.js` (snow and ice are map-owned surfaces).
+
+**Tests:** `node test/snowice.mjs [quick]` (`quick`: the Cruiser only; `ONLY=2,5` runs just those sections). Everything runs on flat test pads, in eight sections: 0 grip values; 1 ice traction plain and studded, gentle vs full throttle, split mu with and without a locker; 2 braking; 3 parked on ice (flat, 2, 10, 15 degrees); 4 sinkage by depth and pressure; 5 coasting and packing; 6 a drift deeper than the belly; 7 the garage's studs. `quick`: all 33 checks pass (about 25 min with other work running). The full run (all rigs) was not repeated after the last tuning.
+
+**Not verified:** how any of it feels on a keyboard. Is 0.12 / 0.07 on ice too punishing to be fun? It is about right physically for ice near melting; cold dry ice can grip at 0.2 or more. Also unchecked: snow spray amounts at speed, and the snow colour of the coat in every light.
+
+## Studded tyres (2026-12-04)
+
+- Garage > Tyres > Studs (`src/garage.js`): None (stock) or Studded, on every rig, unlocked like everything else. Saved per rig with the build (`studs: false` in `defaultBuild`). `sanitizeBuild` keeps true / false and drops anything else, so an old save loads with plain tyres.
+- Numbers: `studGrip` multiplies `STUDS` onto the chosen tread's own per-surface multipliers:
+  - ice: mu x2.8 (0.12 -> 0.34), rr x1.05; a sliding tyre keeps x0.8 instead of x0.6 (0.07 -> 0.27);
+  - packed snow x1.12; gravel x1.02;
+  - rock x0.94; tarmac x0.93 (rr x1.04); graded road x0.97.
+
+  The garage note reads "Ice grip x2.8 (sliding x3.7), packed snow +12%; rock -6%, tarmac -7%, louder on hard ground".
+- Look (`buildWheel` in `src/vehicle_view.js`): two small steel studs on every tread lug, one merged mesh per wheel.
+- Sound (`src/audio.js`): on rock, tarmac and ice a studded tyre adds the gravel tick loop.
+- Multiplayer:
+  - The look sent to other players carries `studs: true` only when studs are fitted (`session.js`).
+  - `checkCar` in `protocol.js` keeps it only as a literal `true`, and `specOf` passes it through `sanitizeBuild`.
+  - An older client never reads the field and draws plain tyres. `PROTO` is unchanged.
+  - Brimfrost Valley is in `MAPS_OK`. An older client treats a player there as it treats any map id it does not know.
+- Tests: `test/snowice.mjs` section 7 (a Studs choice on every rig, the grip it sets, `sanitizeBuild`, stacking on the tread); `test/net_protocol.mjs` (studs and map 'snow' kept, a studs value that is not true dropped, `sanitizeBuild`). `test/garage.mjs` passes.
+
+## Brimfrost Valley: the snow map (`?map=snow`)
+
+- **Files:** `src/maps/snow.js` (headless: landforms, roads, trails, bake, rocks, trees, places, props, signs, `snowDepthAt`) and `src/snow/` (the view). In `src/snow/`, `view.js` holds the dressing, sky and light, snow caps on the rocks, the ice glaze, tyre marks and falling snow; `props.js` holds the firs, spruces, snags, shrubs, mounds, the lodge and the signs. Shared-file edits are small and tagged `[snow]`:
+  - `terrain.js`: registry entry, import branch, `terrain.snow`;
+  - `main.js`: the `MAP_VIEWS` entry, the four `terrain.snow?.clear()`, the menu blurb in `MAP_TAGS`;
+  - `net/protocol.js`: `MAPS_OK`.
+- **Layout** (1200 m square on a 2 m grid, the desert's scale): a valley rising north onto the mountains.
+  - **Glasswater**, a frozen lake, fills the west.
+  - **Silver Creek** comes down frozen from the north into the lake.
+  - The **Windcomb** (wind-combed ridges with deep drifts in their lee) is in the north-east.
+  - The **Frostback** tors are in the south-east, and **Pinewood** forest is in the south-west.
+  - **Brimfrost Lodge**, the trailhead (a log lodge, two cabins and a shed), sits near the middle.
+- **Roads** are plowed: packed snow with plow berms, iced stretches on the climbs. Valley Loop (a closed loop, 1.46 km), Ice Road (417 m straight across the lake on the ice), Creek Road, Ridge Road, Crag Road, Pinewood Road.
+- **Trails** are wide crawls with gates, a start and finish and markers, as on the desert; one rating per trail:
+
+| Trail | Rating | Length | What it is |
+|---|---|---|---|
+| Pinewood Drifts | green | 548 m | 0.28 m of powder over a buried rock garden under the pines |
+| Silver Creek Bed | blue | 469 m | down the frozen creek: ice down the middle, glazed ledges (25% of the standing rocks), boulder chokes, an off-camber bend |
+| Windslab Traverse | black | 558 m | over the Windcomb in 0.5 m of powder: buried gardens, wind slabs, off-camber lee faces |
+| Icefall Stair | double black | 432 m | ten set pieces on glazed granite (25% of the standing rocks iced): Iced Talus, Glaze Slab, The Icefall, Chockstone, Frozen Potholes, Rime Crest, Tor Gate, Verglas Shelf, Frost Twist, Last Drop |
+
+  Silver Creek Bed and Icefall Stair have only a dusting of snow (under 0.1 m). There the floor between the rocks grips as rock and is drawn as snow, because tyres cut through a dusting to the rock bed. With that floor as packed snow (0.24-0.30) the Cruiser could not get its front tyres onto the first rocks of either trail, studded or not. Only standing rocks are glazed; the embedded relief stones stay bare, because glazing them put ice under the tyres that have to push the truck up the next rock.
+- **Snow depth** on open ground: 0.12-0.4 m by noise, plus up to 0.42 m in the lee of the Windcomb ridges, thinner on slopes. Steep ground and the tors are bare rock. Mean 0.25 m, deepest 0.74 m. Roads and the lodge lot have no soft snow (packed). The lake is ice with snow patches 0.07 m deep.
+- **Places (J):** the trailhead, Glasswater, Glasswater far shore, the Windcomb, Silver Creek head, Frostback Lookout and Pinewood, plus both ends of every trail (15 spawn points).
+- **Look:**
+  - The map swaps the ground ramps when its module loads (`RAMPS`, `BACKDROP`, `SKY_BANDS`), as the desert does.
+  - The mountain wall shows snow in streaks on the rock (`GRID.look`).
+  - Snow caps on the rocks are a shader patch on the shared rock material that whitens upward faces (`snowCaps()` in `src/snow/view.js`, with its own program cache key).
+  - Glazed rocks get a thin transparent glaze shell (one merged mesh).
+  - Trees: about 900 firs, spruces and snags with snow on their upward faces, instanced.
+- **Sky and light, in one place:** `ATMOS` in `src/maps/snow.js` (fog 200-1050 m, haze, far 2600 m, sun colour and strength, sky and bounce colours, `snowfall`). `applyAtmosphere()` in `src/snow/view.js` applies it and is exported, so a day / night cycle can drive it.
+- **Falling snow:** one `THREE.Points` draw of 2,600 flakes in a 60 m box that wraps round the camera. The vertex shader moves them; the CPU only sets a uniform each frame. `ATMOS.snowfall` 0 turns it off.
+- **Blender world file** (`art/blender/world_snow.blend`): **not made**; left for later.
+- **Performance** (`test/perfprofile.mjs`, production build, real GPU, 1600x900). All three maps were measured in one session while other tests kept the CPU busy, so the absolute numbers are inflated:
+
+| Map | 1x CPU: fps, median / p95 frame | physics per frame | 4x CPU: fps, median / p95 | load (1x run / 4x run) | draw calls |
+|---|---|---|---|---|---|
+| Brimfrost Valley | 60.6 fps, 10.3 / 48.0 ms | 3.3 ms | 41.9 fps, 15.9 / 66.9 ms | 53.9 s / 49.9 s | 591 |
+| Sunfall Basin | 45.0 fps, 10.4 / 77.1 ms | 6.2 ms | 43.2 fps, 16.8 / 62.3 ms | 49.7 s / 31.5 s | 483 |
+| Coralume Island | 67.3 fps, 9.3 / 45.3 ms | 3.6 ms | 38.2 fps, 13.9 / 80.3 ms | 29.2 s / 44.6 s | 363 |
+
+  Frame time is in line with the other two maps. Draw calls are about 100 more than the desert's (more tree and small-dressing variants, the glaze shell, the snowfall); that is the first thing to cut if the laptop struggles. Load time: headless, the snow map's bake takes 12 s and its rocks 39 s on a loaded machine, against 77 s and 98 s for the desert and the island under the same load. In the browser its load times are within the spread of the other two maps, which move by 20 s between runs on this machine. A later screenshot run on the same production build loaded the snow map in 14.9 s, with fewer tests running.
+
+**Tests** (the per-map tests now include the snow map): `test/spawns.mjs` (15 points x 3 rigs settled; at least 14 required), `test/respawn.mjs`, `test/recovery_points.mjs` (220 posts for 2,427 cruxes; Icefall Stair's steps covered), `test/trailname.mjs`, `test/trailends.mjs`, `test/net_protocol.mjs`, `test/perfprofile.mjs` (default map list). `test/widelines.mjs` and `test/widesetpieces.mjs` take `STUDS=1` (studded tyres). Autopilots (Cruiser, stock tyres, `MAP=snow node test/widelines.mjs lc70 1800 <trail>`, `MAP=snow node test/widesetpieces.mjs lc70 Icefall all`):
+
+| Trail | Result |
+|---|---|
+| Pinewood Drifts | finished, 542 / 548 m in 554 s, 0 back-ups, worst roll 21 degrees |
+| Windslab Traverse | finished, 553 / 558 m in 657 s, 1 back-up, worst roll 22 degrees |
+| Silver Creek Bed | **not proven.** Stuck at s 177 (Boulder Choke) in both runs: first with the floor as packed snow, then with the dusted rock floor. The last change (embedded stones no longer glazed) has not been driven: the rerun was stopped when the machine ran low on memory. |
+| Icefall Stair | **not proven end to end.** With the snow floor it stuck at s 23 (Iced Talus), studded too. With the dusted rock floor, Iced Talus alone passed (93 s, 3 back-ups), but end to end it stuck at s 31 with 40% glaze. The last changes (glaze 0.25, embedded stones bare) have not been driven, stock or studded (`STUDS=1`): the rerun was stopped for low memory. |
+
+  The Pickup and the Rally Sedan were not run on the crawls.
+
+**Not verified:** no human has driven any of it. Silver Creek Bed and Icefall Stair are not yet proven finishable (above): run those two autopilots first, and if they still stick, lower `glaze` on those trails or soften the cruxes. Unchecked: how the falling snow and the snow caps look on the laptop; the lodge and the signs close up; whether the Ice Road is fun or just long.
+
 ## Backspace respawn (`src/respawn.js`)
 
 Backspace no longer repairs in place. It puts a new, fully repaired truck (upright, at rest, engine running, neutral, parking brake on; range, 4WD, lockers, rear steer and tyre pressure kept; the winch line stowed by the new truck; ruts and the desert's sand marks cleared; pending run toasts dropped) at:
@@ -1035,6 +1153,23 @@ Before (HEAD 64682a4, the old easy line, same autopilot then `widelines.mjs` LIN
 - [ ] Spawn list (J): every place and trail end lands somewhere sensible.
 - [ ] Sand tyre marks: visible enough, not distracting; fade time.
 
+### Brimfrost Valley, snow, ice and studs (new)
+
+- [ ] Ice feel: pull away, corner and stop on the Ice Road and the lake, on plain tyres and studded. Does a slide that has started keep going (0.12 rolling, 0.07 sliding), and does easing off bring it back? Too punishing to be fun? (`ICE_SLIDE` in `src/vehicle.js`, Ice `mu` in `src/maps/common.js`.)
+- [ ] Braking on ice: about 105-140 m from 50 km/h on plain tyres, about 45 m studded. Believable, and readable from the cab?
+- [ ] Parked on the lake with the parking brake: stays put. Parked on an iced road climb: slides on plain tyres if the slope is past about 7 degrees, holds studded. Right call?
+- [ ] Deep snow: drive off the road into the powder at 30 km/h. Does it drag you down progressively? Does a second pass in your own tracks feel firmer and faster? Does airing down help?
+- [ ] The Windcomb drifts: bellying out in the Sedan, ploughing through in the Cruiser. Is getting stuck fair, and does the winch get you out?
+- [ ] Snow spray and snow on the truck: enough, too much? Does the coat fall off at a sensible rate (time and speed)? Mud covering the snow?
+- [ ] Studded tyres: the stud look on the tread at the garage and in the chase camera; the tick on rock and tarmac (annoying?); slightly less grip on the dry crawls of other maps.
+- [ ] Pinewood Drifts (green), Silver Creek Bed (blue), Windslab Traverse (black), Icefall Stair (double black) in the Cruiser: about ten minutes each? Is the rating right, and are the glazed rocks readable (the glaze shell)?
+- [ ] Silver Creek Bed and Icefall Stair: the floor between the rocks grips as rock under the dusting of snow. Does that read right, or does it feel like the snow does nothing there?
+- [ ] Pickup and Rally Sedan on the four crawls: how far do they get?
+- [ ] Look: snow caps on rocks, snowy trees, the mountain wall, falling snow (one draw), the lodge, frozen creek and lake; the blurb and the menu card.
+- [ ] Frame rate on the laptop: the lodge, the view across the lake, the pine forest.
+- [ ] Spawn list (J): every place and trail end lands somewhere sensible.
+- [ ] Multiplayer: a player with studs on a new client shows studs; an older deployed client shows plain tyres and no error; "on Brimfrost Valley" and Go work.
+
 ## Checks after any change
 
 ```bash
@@ -1043,6 +1178,7 @@ node test/blend_paths.mjs                       # ~5 s: no local path / user nam
 node test/local_paths.mjs                       # instant: no user-home path / user name in any tracked text file or PNG text chunk (Repo hygiene)
 node test/view.mjs && node test/garage.mjs && node test/brake.mjs && node test/creep.mjs && node test/damage.mjs && node test/slowcrawl.mjs && node test/crash.mjs && node test/enginehud.mjs && node test/slopehold.mjs && node test/parkbrake.mjs
 node test/mud.mjs                               # deformable mud: sinkage, ruts, digging, crossing Bog Run, parked in the bog
+node test/snowice.mjs quick                     # snow and ice: grip, ice traction / braking / parked, snow sinkage / packing / flotation / drifts, studs (~25 min; no `quick`: all rigs)
 node test/tyrepressure.mjs                      # tyre pressure: rates, old ends exact, rock / mud / sand / speed effects, bead, saving (~10 min)
 node test/winch.mjs && node test/recovery_points.mjs   # winch physics and rules; recovery points on every map (a few minutes)
 node test/quality.mjs && node test/leanstep.mjs # Auto graphics governor; lean physics step = stock step, bit for bit (~10 min)
