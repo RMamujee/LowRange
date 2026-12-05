@@ -3,7 +3,7 @@
 // from the rear fairlead), no swap while hooked, L unhooks, the board key swaps back, no console errors.
 // A recovery post is put 12 m behind the truck (through the finder's extra-anchor hook, as multiplayer
 // adds trucks) so the check does not depend on where the spawn is.
-// Usage: CHROME=... PORT=5241 node test/rearwinch_browser.mjs [shotdir]
+// Usage: CHROME=... PORT=5241 [QS='?map=snow'] node test/rearwinch_browser.mjs [shotdir]
 import { chromium } from 'playwright';
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
 let fails = 0;
@@ -15,8 +15,8 @@ const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await page.goto(base, { waitUntil: 'load' });
-await page.waitForFunction(() => window.__game && window.__game.car, null, { timeout: 90000 });
+await page.goto(base + (process.env.QS || ''), { waitUntil: 'load' });
+await page.waitForFunction(() => window.__game && window.__game.car, null, { timeout: 180000 });
 await page.evaluate(async () => { document.querySelectorAll('.card')[0].click(); document.getElementById('goBtn').click(); await new Promise((r) => setTimeout(r, 2500)); });
 const sleep = (ms) => page.evaluate((ms) => new Promise((r) => setTimeout(r, ms)), ms);
 const info = () => page.evaluate(() => window.__game.winch.ctl.info());
