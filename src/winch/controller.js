@@ -4,7 +4,11 @@
 //   K       tap: show the best anchor ahead (marker + line preview); tap again: the next one;
 //           hold (HOLD_K s): hook up to the one shown
 //   U       hold: winch in        O  hold: pay out        L  unhook and stow the line
-// HUD buttons on the winch board do the same (NEXT, HOOK, IN and OUT latch on / off, OFF).
+//   ;       front / rear winch (only while the line in use is stowed: one line out at a time); read on
+//           its keydown in src/winch/index.js, which calls swap()
+// HUD buttons on the winch board do the same (NEXT, HOOK, the other end's name, IN and OUT latch
+// on / off, OFF). A rig with a rear winch (spec winch.rear) has two Winch objects; only the one in
+// use is car.winch, so only it can add a row to the physics, play the motor or carry a line.
 // The motor runs only with the engine running. The truck may be in neutral or in gear with the
 // driver helping with the wheels: the line and the tyres are solved together (src/winch/winch.js).
 //
@@ -24,6 +28,7 @@ export class WinchController {
     this.finder = new AnchorFinder(anchors, { R, world, probe: this.probe, terrain });
     this.anchors = anchors;
     this.car = null; this.w = null;
+    this.pair = { front: null, rear: null }; this.end = 'front'; // the winch in use: kept across respawns and rig changes
     this.aiming = false; this.cands = []; this.sel = 0; this.refreshT = 0;
     this.kDown = -1; this.kStart = false; this.latch = 0;
     this.prev = new Set();
@@ -41,9 +46,28 @@ export class WinchController {
     const was = this.w && this.w.hooked;
     if (this.car && this.car.winch) this.car.winch = null;
     this.car = car; this.chassis = car?.chassis ?? null; this.w = null; this.aiming = false; this.cands = []; this.latch = 0; this.kDown = -1;
+    this.pair = { front: null, rear: null };
     quietAudio();
-    if (car && winchSpec(car.spec, car.mass)) { this.w = new Winch(car, this.probe); car.winch = this.w; }
+    if (car && winchSpec(car.spec, car.mass)) {
+      this.pair.front = new Winch(car, this.probe);
+      if (winchSpec(car.spec, car.mass, 'rear')) this.pair.rear = new Winch(car, this.probe, 'rear');
+      this.w = (this.end === 'rear' && this.pair.rear) || this.pair.front;
+      car.winch = this.w;
+    }
     if (was) this.toast('Winch line unhooked and stowed', 2);
+  }
+
+  // change to the other winch (front <-> rear); only while the one in use is stowed
+  swap() {
+    const w = this.w, other = w && this.pair[w.ws.end === 'rear' ? 'front' : 'rear'];
+    if (!w) { this.toast(`No winch on the ${this.car?.spec.name ?? 'truck'}`, 2); return; }
+    if (!other) { this.toast(`No rear winch on the ${this.car.spec.name}`, 2); return; }
+    if (w.hooked) { this.toast(`The ${w.ws.end} line is hooked: L unhooks it before you change winch`, 2.4); return; }
+    w.cmd = 0;
+    this.aiming = false; this.cands = []; this.latch = 0; this.kDown = -1;
+    this.w = other; this.end = other.ws.end; this.car.winch = other;
+    quietAudio();
+    this.toast(`${this.end === 'rear' ? 'Rear' : 'Front'} winch: K picks an anchor ${this.end === 'rear' ? 'behind' : 'ahead'}`, 2);
   }
 
   candidate() { return this.aiming ? this.cands[this.sel] ?? null : null; }
@@ -61,7 +85,7 @@ export class WinchController {
     if (this.w.hooked) { this.toast('Already hooked up: L unhooks the line', 2); return; }
     if (!this.aiming) {
       this.aiming = true; this.refresh(false);
-      if (!this.cands.length) { this.aiming = false; this.toast(`No anchor ahead within ${Math.round(this.w.ws.line)} m: face a tree, a big rock or a recovery post`, 3); return; }
+      if (!this.cands.length) { this.aiming = false; this.toast(this.w.ws.end === 'rear' ? `No anchor behind within ${Math.round(this.w.ws.line)} m: back towards a tree, a big rock or a recovery post` : `No anchor ahead within ${Math.round(this.w.ws.line)} m: face a tree, a big rock or a recovery post`, 3); return; }
       this.say();
     } else this.next();
   }
@@ -103,6 +127,7 @@ export class WinchController {
       case 'winchIn': this.latch = this.latch === 1 ? 0 : 1; if (!this.w?.hooked) { this.latch = 0; this.toast('Hook up first (K)', 1.6); } return true;
       case 'winchOut': this.latch = this.latch === -1 ? 0 : -1; if (!this.w?.hooked) { this.latch = 0; this.toast('Hook up first (K)', 1.6); } return true;
       case 'winchOff': this.unhook(); return true;
+      case 'winchSwap': this.swap(); return true;
       default: return false;
     }
   }
@@ -137,9 +162,10 @@ export class WinchController {
 
   // the rules: a run during which the line pulled is assisted (it still counts, but as its own record)
   assist(game, courses, race) {
-    const w = this.w;
-    if (!w || !w.used) return false;
-    w.used = false;
+    const f = this.pair.front, r = this.pair.rear;
+    if (!(f?.used || r?.used)) return false;
+    if (f) f.used = false;
+    if (r) r.used = false;
     if (game?.active) game.active.assisted = true;
     if (courses) for (const c of courses.all) if (c.running) c.assisted = true;
     if (race && race.racing && race.started) race.assisted = true;
@@ -152,7 +178,7 @@ export class WinchController {
     if (!w) return { has: false };
     const c = this.candidate();
     return {
-      has: true, kind: w.ws.kind, state: this.aiming && !w.hooked ? 'AIMING' : w.state, out: w.hooked ? w.L : 0, line: w.ws.line,
+      has: true, kind: w.ws.kind, end: w.ws.end, rear: !!this.pair.rear, state: this.aiming && !w.hooked ? 'AIMING' : w.state, out: w.hooked ? w.L : 0, line: w.ws.line,
       load: w.hooked ? Math.min(1, w.load) : 0, tension: w.T, pull: w.ws.pull, latch: this.latch, powered: w.powered,
       cand: c ? { kind: c.a.kind, d: c.d, n: this.cands.length, i: this.sel } : null, assisted: runAssisted,
     };

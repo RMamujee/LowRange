@@ -43,7 +43,8 @@ export class Room {
     t.onState((raw, id) => this.gotState(raw, id));
   }
 
-  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '', mud: m.mud }; }
+  // rear: we read the REAR snapshot flag (a line from a rear winch); older clients ignore the field
+  hello(kind = 'hello') { const m = this.me(); return { t: kind, v: PROTO, name: m.name, map: m.map, car: m.car, run: m.run || '', mud: m.mud, rear: true }; }
   // our name / map / truck changed
   broadcastInfo() { if (!this.left) this.t.sendMsg(this.hello('info')); }
 
@@ -93,7 +94,7 @@ export class Room {
       }
       const first = p.state !== 'ok';
       const carChanged = JSON.stringify(p.car) !== JSON.stringify(m.car);
-      p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run;
+      p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run; p.rear = m.rear === true;
       if (m.mud) { p.mud = m.mud; p.mudNext = null; } // (an older client sends none: its truck stays as it was, clean)
       if (carChanged || first) p.buf.clear();
       if (m.t === 'hello' && first) this.t.sendMsg(this.hello('info'), id); // answer a late joiner's hello with ours

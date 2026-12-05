@@ -175,7 +175,7 @@ export class RemoteTruck {
     const d = this.puppet.dt;
     d.gear = s.flags & 2 ? -1 : 0; d.running = !!(s.flags & 4);
     this.lamps.brake = s.flags & 1 ? 1 : 0;
-    this.lamps.lights = s.flags & 64 ? (s.flags & 128 ? 2 : 1) : 0; // [daynight] F.LIGHTS, F.HIGH
+    this.lamps.lights = s.flags & 64 ? 1 : 0; // [daynight] F.LIGHTS (the beam is not sent: 128 is the rear winch's flag)
     const cp = camera?.position;
     const dist = cp ? Math.hypot(cp.x - s.p.x, cp.y - s.p.y, cp.z - s.p.z) : 0;
     _sph.center.set(s.p.x, s.p.y, s.p.z);

@@ -79,11 +79,23 @@ export class WinchView {
     this.posts = g;
   }
 
-  // the drum and fairlead on the truck's bumper (re-mounted on every new VehicleView)
-  mount(view, ws) {
+  // the drums and fairleads on the truck's bumpers, front and (when the rig has one) rear; re-mounted
+  // on every new VehicleView. Static meshes on the body: nothing is updated per frame.
+  mount(view, ws, rear = null) {
     if (this.mounted?.view === view) return;
-    this.mounted = { view, group: null };
+    this.mounted = { view, group: null, rear: null };
     if (!view || !ws) return;
+    this.mounted.group = this.drum(view, ws);
+    if (rear) {
+      const g = this.drum(view, rear);
+      g.rotation.y = Math.PI; // the drum sits inside the rear bumper, the fairlead faces back
+      g.traverse((o) => { if (o.isMesh) o.castShadow = false; }); // under the bumper: its shadow can't be seen
+      g.name = 'winch-drum-rear';
+      this.mounted.rear = g;
+    }
+  }
+
+  drum(view, ws) {
     const g = new THREE.Group(); g.name = 'winch-drum';
     const drumMat = std(COL.drum), steel = std(0x776c64);
     const big = ws.kind !== 'compact';
@@ -97,7 +109,7 @@ export class WinchView {
     g.position.set(ws.fl.x, ws.fl.y, ws.fl.z);
     g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     view.body.add(g);
-    this.mounted.group = g;
+    return g;
   }
 
   // place n segment instances along this.pts[0..n]; dashed: every other one
@@ -135,7 +147,7 @@ export class WinchView {
   // per frame: ctl = WinchController, view = the truck's VehicleView
   update(ctl, view, t = 0) {
     const w = ctl.winch;
-    this.mount(view, w?.ws);
+    this.mount(view, ctl.pair?.front?.ws ?? w?.ws, ctl.pair?.rear?.ws);
     if (!w) { this.rope.count = 0; this.preview.count = 0; this.hook.visible = this.strap.visible = this.mark.visible = false; return; }
     const F = w.fairlead();
     // the line

@@ -7,6 +7,8 @@
 //  4. one peer can speak only for itself
 //  5. mud levels: round trip within half a percent, hostile values, late join (hello), rate limit,
 //     only the sender's own truck, an older client's hello without mud
+//  6. rear winch: the REAR snapshot flag round trips, an older decoder (flags & 63) reads the same
+//     packet as a front line, hello / info carry rear: true, an older client's hello reads rear false
 //   node test/net_protocol.mjs
 import { newSnap, encodeState, decodeState, STATE_BYTES, STATE_BYTES_HOOKED, F, checkMsg, cleanText, cleanName, PROTO, MAX_PEERS, Bucket, newRoomCode, parseRoomCode, ROOM_LEN, MSG_MAX_BYTES, mudWire, checkMud } from '../src/net/protocol.js';
 import { Room, ROOM } from '../src/net/room.js';
@@ -27,7 +29,7 @@ function randomSnap(hooked) {
   for (let i = 0; i < 12; i++) s.wl[i] = R(-2.5, 2.5);
   for (let i = 0; i < 4; i++) { s.steer[i] = R(-0.7, 0.7); s.spin[i] = R(0, Math.PI * 2); }
   for (let i = 0; i < 2; i++) s.roll[i] = R(-0.5, 0.5);
-  s.flags = (rnd() < 0.5 ? F.BRAKE : 0) | (rnd() < 0.3 ? F.REVERSE : 0) | F.RUNNING | (hooked ? F.HOOKED | F.TAUT : 0) | (rnd() < 0.5 ? F.LIGHTS | (rnd() < 0.5 ? F.HIGH : 0) : 0);
+  s.flags = (rnd() < 0.5 ? F.BRAKE : 0) | (rnd() < 0.3 ? F.REVERSE : 0) | F.RUNNING | (hooked ? F.HOOKED | F.TAUT : 0) | (rnd() < 0.5 ? F.LIGHTS : 0);
   if (hooked) { s.anchor = { x: R(-400, 400), y: R(-50, 150), z: R(-400, 400) }; s.line = R(1.2, 28); }
   return s;
 }
@@ -49,10 +51,10 @@ for (let k = 0; k < 2000; k++) {
   if (o.flags !== s.flags || o.cfg !== s.cfg || o.seq !== s.seq || o.time !== s.time) ok1 = false;
 }
 { // [daynight] headlight bits: carried, same length, and a client from before them (flags & 63) still reads the rest
-  const s = randomSnap(true); s.flags = F.BRAKE | F.RUNNING | F.HOOKED | F.LIGHTS | F.HIGH;
+  const s = randomSnap(true); s.flags = F.BRAKE | F.RUNNING | F.HOOKED | F.LIGHTS;
   const o = newSnap(), n = encodeState(s, buf);
-  check(n === STATE_BYTES_HOOKED && decodeState(buf.subarray(0, n), o) && o.flags === s.flags && (o.flags & 63) === (F.BRAKE | F.RUNNING | F.HOOKED) && F.LIGHTS === 64 && F.HIGH === 128 && PROTO === 1,
-    `headlight flags (64 on, 128 high beam) ride in the old flags byte: same size, PROTO unchanged, the older six bits intact (${o.flags})`);
+  check(n === STATE_BYTES_HOOKED && decodeState(buf.subarray(0, n), o) && o.flags === s.flags && (o.flags & 63) === (F.BRAKE | F.RUNNING | F.HOOKED) && F.LIGHTS === 64 && F.REAR === 128 && PROTO === 1,
+    `the headlight flag (64) and the rear winch flag (128) ride in the old flags byte: same size, PROTO unchanged, the older six bits intact (${o.flags})`);
 }
 check(ok1, `2000 random snapshots encode to ${STATE_BYTES} / ${STATE_BYTES_HOOKED} bytes and decode with the same flags, config, sequence and time`);
 check(worst.p <= 0.0005 && worst.a <= 0.0005, `position / anchor within 0.5 mm (worst ${(worst.p * 1000).toFixed(3)} / ${(worst.a * 1000).toFixed(3)} mm)`);
@@ -295,6 +297,26 @@ function fakeTransport() {
   mine = { b: 0, w: 0, d: 0 }; room.broadcastInfo();
   const inf = T.sent[T.sent.length - 1];
   check(inf.m.t === 'info' && inf.m.mud.b === 0 && inf.to === undefined, 'info (a new truck) carries the mud to everyone');
+}
+// ---------------- 6. rear winch (the REAR flag, added without a version bump)
+{
+  const s = randomSnap(true); s.flags |= F.REAR;
+  const buf = new Uint8Array(STATE_BYTES_HOOKED), n = encodeState(s, buf), o = newSnap();
+  check(n === STATE_BYTES_HOOKED && decodeState(buf, o) && (o.flags & F.REAR) && (o.flags & F.HOOKED), 'a line from the rear winch: same size, the REAR flag round trips');
+  // an older client: the same decoder with its old mask (flags & 63) on the flag byte
+  const flagAt = STATE_BYTES - 1, old = buf[flagAt] & 63;
+  check(old === (s.flags & 63) && !(old & F.REAR) && (old & F.HOOKED), 'an older client masks the flag off and reads a hooked (front) line: the packet is still valid for it');
+  const plain = randomSnap(false), n2 = encodeState(plain, buf), o2 = newSnap();
+  check(n2 === STATE_BYTES && decodeState(buf.subarray(0, n2), o2) && !(o2.flags & F.REAR), 'no line: no REAR flag');
+  let t = 0; const T = fakeTransport();
+  const room = new Room({ transport: T, me: () => ({ name: 'Me', map: 'park', car: { id: 'lc70', cfg: 1 } }), ids: IDS, now: () => t, on: {} });
+  room.start(); T.join('new'); T.join('old');
+  const h = T.sent.find((x) => x.m.t === 'hello' && x.to === 'new');
+  check(h?.m.rear === true && checkMsg(JSON.parse(JSON.stringify(h.m)), IDS)?.rear === true, 'our hello says we read the REAR flag');
+  T.msg({ t: 'hello', v: PROTO, name: 'N', map: 'park', car: { id: 'taco', cfg: 1 }, rear: true }, 'new');
+  T.msg({ t: 'hello', v: PROTO, name: 'O', map: 'park', car: { id: 'taco', cfg: 1 } }, 'old');
+  check(room.peers.get('new').rear === true && room.peers.get('old').rear === false && room.peers.get('old').state === 'ok', 'a peer that says rear is marked; an older client (no field) is in, marked not');
+  check(checkMsg({ t: 'hello', v: PROTO, name: 'x', rear: 'yes' }, IDS)?.rear === false && checkMsg({ t: 'info', v: PROTO, name: 'x', rear: 1 }, IDS)?.rear === false, 'only rear: true counts');
 }
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

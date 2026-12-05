@@ -25,9 +25,12 @@ export const T_STATE = 1;
 const BASE = 1 + 1 + 2 + 4 + 12 + 7 + 6 + 6 + 4 * 10 + 2 * 2 + 1; // 84
 export const STATE_BYTES = BASE;
 export const STATE_BYTES_HOOKED = BASE + 12 + 2;
-// [daynight] LIGHTS, HIGH: headlights on, high beam. Added without a PROTO bump: clients from before
-// them read the flags byte masked to the six older bits, so they ignore both (lights look off there).
-export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32, LIGHTS: 64, HIGH: 128 };
+// Two flags added after PROTO 1 shipped, same size, same version: a client from before them masks the
+// flags byte to the six older bits and never sees either.
+// [daynight] LIGHTS: headlights on (low and high beam look alike on another player's truck; there, lights look off).
+// [winch] REAR: the line comes out of the sender's rear winch (there, it is drawn from the front as before).
+// The byte is now full.
+export const F = { BRAKE: 1, REVERSE: 2, RUNNING: 4, HOOKED: 8, TAUT: 16, IN_RUN: 32, LIGHTS: 64, REAR: 128 };
 
 const POS_LIM = 1000;            // m: every map is well inside this
 const V_LIM = 100;               // m/s
@@ -220,7 +223,8 @@ export function checkMsg(raw, ids = new Set()) {
       if (v === null) return null;
       if (v !== PROTO) return { t, v }; // another version: only its version number is read
       const map = typeof m.map === 'string' && MAPS_OK.has(m.map) ? m.map : null;
-      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud) };
+      // rear: the sender's game knows the REAR snapshot flag (an older client sends no such field)
+      return { t, v, name: cleanName(m.name), map, car: checkCar(m.car, ids), run: cleanText(m.run, 48), mud: checkMud(m.mud), rear: m.rear === true };
     }
     case 'full': case 'bye': return { t };
     case 'bad': return { t, v: int(m.v, 0, 1e6) ?? 0 };

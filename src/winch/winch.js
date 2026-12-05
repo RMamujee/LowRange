@@ -42,15 +42,20 @@ export const WINCH = {
 
 // The rig's winch from its spec (src/specs.js `winch`), or null. pull: first-layer rated pull as a
 // multiple of the truck's weight; line: metres of line; fairlead: chassis-local [x, y, z] (m).
-export function winchSpec(spec, mass) {
-  const w = spec.winch;
-  if (!w) return null;
-  const f = w.fairlead ?? [0, 0, -spec.chassis.size[2] / 2 - 0.1];
+// end 'rear': the rear winch (`winch.rear`, its fields over the front's; null when the rig has none).
+// aimZ: the chassis-local z the winch faces (-1 the nose, +1 the tail), for picking anchors.
+export function winchSpec(spec, mass, end = 'front') {
+  const front = spec.winch;
+  if (!front) return null;
+  if (end === 'rear' && !front.rear) return null;
+  const w = end === 'rear' ? { ...front, ...front.rear } : front;
+  const f = end === 'rear' ? (front.rear.fairlead ?? [0, front.fairlead?.[1] ?? 0, spec.chassis.size[2] / 2 + 0.1]) : (w.fairlead ?? [0, 0, -spec.chassis.size[2] / 2 - 0.1]);
   const k = w.speed ?? 1;
   return {
     kind: w.kind ?? 'winch', line: w.line ?? 28, pull: (w.pull ?? 1.5) * mass * 9.81,
     fl: { x: f[0], y: f[1], z: f[2] },
     speedFree: WINCH.SPEED_FREE * k, speedRated: WINCH.SPEED_RATED * k, payout: WINCH.PAYOUT * k,
+    end: end === 'rear' ? 'rear' : 'front', aimZ: end === 'rear' ? 1 : -1,
   };
 }
 
@@ -117,10 +122,10 @@ export function lineGeometry(F, A, probe, ignore = () => false, tol = 0.05) {
 
 // ---------------------------------------------------------------- the winch on one truck
 export class Winch {
-  // car: a Vehicle; probe: surfaceProbe(...) for the crest
-  constructor(car, probe) {
+  // car: a Vehicle; probe: surfaceProbe(...) for the crest; end: 'front' (default) or 'rear'
+  constructor(car, probe, end = 'front') {
     this.car = car; this.probe = probe;
-    this.ws = winchSpec(car.spec, car.mass);
+    this.ws = winchSpec(car.spec, car.mass, end);
     this.anchor = null;      // { x, y, z, kind, r, ... } world attach point
     this.L = 0;              // line out (m) while hooked
     this.cmd = 0;            // 1 in, -1 out, 0 hold
