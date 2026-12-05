@@ -105,7 +105,7 @@ const run = (car, secs, inp) => { for (let i = 0; i < Math.round(secs / H); i++)
   const legacy = (aired, mat) => { // the old tyreGrip, verbatim
     const info = T.MAT_INFO[mat], tm = car.treadMul[mat];
     let mu = info.mu * tm[0], rr = info.rr * tm[1];
-    if (aired) { if (mat === T.MAT.ROCK) mu *= 1.15; else if (mat === T.MAT.SAND) { mu *= 1.12; rr *= 0.55; } else if (mat === T.MAT.MUD) mu *= 1.06; else rr *= 1.25; }
+    if (aired) { if (mat === T.MAT.ROCK) mu *= 1.15; else if (mat === T.MAT.SAND) { mu *= 1.12; rr *= 0.55; } else if (mat === T.MAT.MUD) mu *= 1.06; else if (mat === T.MAT.SNOW) mu *= 1.06; else rr *= 1.25; } // [snow] packed snow: x1.06 aired down (newer than the old ends; ice takes the hard-ground rr)
     return { mu, rr };
   };
   let same = true;
