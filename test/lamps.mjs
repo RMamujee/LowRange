@@ -14,6 +14,7 @@ import { Vehicle } from '../src/vehicle.js';
 import { VehicleView } from '../src/vehicle_view.js';
 import { GROUP_WORLD } from '../src/terrain.js';
 import { MudCoat } from '../src/fx/mud_coat.js';
+import { BEAM } from '../src/art/lamps.js';
 import { loadAllVehicles } from './lib/glb.mjs';
 await RAPIER.init();
 
@@ -87,14 +88,50 @@ function run(kind) {
     check(st({ ...drive, handbrake: true }).brake === true && tailK() > 1, `${id} ${kind}: parking brake / handbrake set: brake lamps off`);
     check(st(drive).brake === false && tailK() < 0.5, `${id} ${kind}: no brake: brake lamps lit`);
     check(st(null).brake === false && tailK() < 0.5, `${id} ${kind}: garage preview: brake lamps lit`);
+    // --- [daynight] headlights: lenses on the front lamps, two mirrored beams ahead, low / high / off
+    const heads = L.headLenses;
+    check(heads.length >= 1, `${id} ${kind}: no head lamp lenses`);
+    for (const h of heads) {
+      h.geometry.computeBoundingBox();
+      check(h.geometry.boundingBox.min.z < -cl * 0.35, `${id} ${kind}: head lens not at the front (z ${h.geometry.boundingBox.min.z.toFixed(2)})`);
+    }
+    const [b0, b1] = L.beams;
+    check(Math.abs(b0.o.x + b1.o.x) < 0.02 && b0.o.x < 0 && b0.o.z < -cl * 0.35, `${id} ${kind}: beams not mirrored at the front (${b0.o.x.toFixed(2)}, ${b1.o.x.toFixed(2)}, z ${b0.o.z.toFixed(2)})`);
+    console.log(`  head: ${heads.length} lens mesh(es), ${heads.reduce((a, h) => a + h.geometry.attributes.position.count / 3, 0)} triangles; beams at x ±${b1.o.x.toFixed(2)} y ${b0.o.y.toFixed(2)} z ${b0.o.z.toFixed(2)}`);
+    const glow = () => L.headMats.map((m) => m.emissiveIntensity);
+    const idle = glow();
+    d.gear = 1; d.running = true;
+    let s1 = st({ ...drive, lights: 1 });
+    check(s1.lights === 1 && s1.beam > 0 && glow().every((g, i) => g > idle[i]), `${id} ${kind}: low beam: lens / beam not lit (${JSON.stringify(s1)})`);
+    check(tailK() > 0.5 && tailK() < 1, `${id} ${kind}: headlights on: tail lamps not at the lit level (${tailK()})`);
+    check(st({ ...drive, brake: 0.6, lights: 1 }).brake && tailK() > 1.5, `${id} ${kind}: headlights on and braking: brake lamps not brighter`);
+    const lowRange = L.beams[0].range;
+    s1 = st({ ...drive, lights: 2 });
+    check(s1.lights === 2 && L.beams[0].range > lowRange && L.beams[0].cosOuter > Math.cos(0.62) - 1e-6, `${id} ${kind}: high beam not longer / narrower`);
+    const sl = L.slots();
+    check(sl.length === 3 && sl[0].pos.distanceTo(view.body.localToWorld(b0.o.clone())) < 1e-6 && sl[0].dir.z < -0.9, `${id} ${kind}: beam slots not in world space ahead`);
+    s1 = st(drive);
+    check(s1.lights === 0 && s1.beam === 0 && glow().every((g, i) => g === idle[i]) && tailK() < 0.5, `${id} ${kind}: headlights off: still lit`);
+    check(st(null).lights === 0, `${id} ${kind}: garage preview: headlights on`);
+    // a second truck of the same rig: its own lamp materials (one truck's lamps never light another's)
+    {
+      const other = build(spec);
+      const mine = new Set([...L.headMats, ...view.tailMats]);
+      check([...other.view.lamps.headMats, ...other.view.tailMats].every((m) => !mine.has(m)), `${id} ${kind}: two trucks share lamp materials`);
+      other.view.update({ ...drive, lights: 2, brake: 1 });
+      view.update(drive);
+      check(glow().every((g, i) => g === idle[i]) && tailK() < 0.5, `${id} ${kind}: another truck's lamps lit this one's`);
+      other.view.dispose(); other.car.destroy();
+    }
     // --- mud coat keeps the reverse lens material shared (the view drives its glow)
     const mud = new MudCoat(); mud.adopt(view);
     check(lenses.every((m) => (Array.isArray(m.material) ? m.material[0] : m.material) === L.mat), `${id} ${kind}: mud coat replaced the reverse lens material`);
+    check(heads.every((h) => L.headMats.includes(Array.isArray(h.material) ? h.material[0] : h.material)), `${id} ${kind}: mud coat replaced a head lens material`);
     for (const m of mud.own) m.dispose();
     // --- crash damage: dent every tail / reverse pane through the crash cage
     const before = L.state();
     check(before.reverseLenses === lenses.length && before.tailPanes > 0, `${id} ${kind}: lamps not tracked by the damage view (${JSON.stringify(before)})`);
-    const lamp = (m) => m === L.mat || (m && m.name === 'TailLight');
+    const lamp = (m) => m === L.mat || (m && m.name === 'TailLight') || L.headMats.includes(m);
     for (const r of view.damage.meshes) {
       if (!r.panes || !lamp(Array.isArray(r.mesh.material) ? r.mesh.material[0] : r.mesh.material)) continue;
       for (const p of r.panes) {
@@ -106,14 +143,16 @@ function run(kind) {
       }
     }
     d.gear = -1; d.running = true;
-    const after = st({ ...drive, brake: 0.8 });
+    const after = st({ ...drive, brake: 0.8, lights: 1 });
     console.log(`  intact: ${JSON.stringify(before)}\n  dented: ${JSON.stringify(after)}`);
+    // (the dent above reaches most head lamp panes, not always every one: a recessed fog lamp can survive)
+    check(after.headLit < after.headPanes / 2 && Math.abs(after.beam - BEAM.low.i * after.headLit / after.headPanes) < 0.01, `${id} ${kind}: headlights not dimmed by broken lenses (${after.headLit} / ${after.headPanes} lit, beam ${after.beam})`);
     check(after.reverse === false && after.reverseLit === 0 && after.pool === 0, `${id} ${kind}: reverse lamps still lit after they broke`);
     check(after.brake === false && after.brakeLit === 0, `${id} ${kind}: brake lamps still lit after they broke`);
     // repair: back on
     car.repair(); view.repairDamage();
     d.gear = -1; d.running = true; d.dead = false;
-    check(st({ ...drive, brake: 0.8 }).reverse === true && L.state().brake === true, `${id} ${kind}: lamps not back after a repair`);
+    check(st({ ...drive, brake: 0.8, lights: 1 }).reverse === true && L.state().brake === true && L.state().beam > 0, `${id} ${kind}: lamps not back after a repair`);
     view.dispose(); car.destroy();
   }
 }

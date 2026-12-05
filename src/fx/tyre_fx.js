@@ -15,6 +15,7 @@
 // one buffer upload per system (Rapier's translation() / linvel() still return fresh objects).
 import * as THREE from 'three';
 import { noOutline } from '../gfx/pipeline.js';
+import { DUST_KEY } from '../gfx/toon.js'; // [daynight] particles darken with the time of day
 import { RAMP, FOG } from '../gfx/palette.js';
 
 const BUDGET = { low: 0.45, medium: 0.7, high: 1 };
@@ -69,6 +70,7 @@ varying vec4 vCol;
 varying float vSeed;
 varying float vFlat;
 #include <fog_pars_fragment>
+uniform vec3 uDustKey;
 void main() {
   float a = vSeed * 6.2832, c = cos(a), s = sin(a);
   vec2 p = mat2(c, s, -s, c) * vUv;
@@ -87,7 +89,7 @@ void main() {
     // a splat: a wet, darker heart with a lighter thrown rim
     col *= r < edge * 0.55 ? 0.86 : 1.0;
   }
-  gl_FragColor = vec4(col, 0.0); // alpha 0: matches any outline id (particles are never outlined)
+  gl_FragColor = vec4(col * uDustKey, 0.0); // alpha 0: matches any outline id (particles are never outlined)
   #ifdef USE_FOG
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * 0.45);
   #endif
@@ -127,6 +129,7 @@ varying float vY;
 varying float vRel;
 varying float vGround;
 #include <fog_pars_fragment>
+uniform vec3 uDustKey;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -140,7 +143,7 @@ void main() {
   a *= smoothstep(vGround - 0.05, vGround + 0.3, vY); // soft where it meets the ground
   if (a < 0.004) discard;
   vec3 col = vCol.rgb * (0.88 + 0.22 * clamp(vRel + 0.5, 0.0, 1.0)); // lit from above
-  gl_FragColor = vec4(col, a);
+  gl_FragColor = vec4(col * uDustKey, a);
   #ifdef USE_FOG
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth) * 0.45);
   #endif
@@ -174,7 +177,7 @@ export class TyreFx {
     this.lumpArrs = lg.arrs;
     this.lumpMat = new THREE.ShaderMaterial({
       vertexShader: LUMP_VERT, fragmentShader: LUMP_FRAG, fog: true, side: THREE.DoubleSide,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uResY: { value: 720 }, uStreak: { value: 0.012 } }]),
+      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uResY: { value: 720 }, uStreak: { value: 0.012 } }]), uDustKey: DUST_KEY },
     });
     this.lumps = new THREE.Mesh(lg.geo, this.lumpMat);
     this.lumps.frustumCulled = false; this.lumps.name = 'tyre-lumps';
@@ -188,7 +191,7 @@ export class TyreFx {
     this.puffArrs = pg.arrs;
     this.puffMat = new THREE.ShaderMaterial({
       vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, fog: true, transparent: true, depthWrite: false,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uNear: { value: new THREE.Vector2(2.0, 5.5) } }]),
+      uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uNear: { value: new THREE.Vector2(2.0, 5.5) } }]), uDustKey: DUST_KEY },
     });
     this.puffs = new THREE.Mesh(pg.geo, this.puffMat);
     this.puffs.frustumCulled = false; this.puffs.name = 'tyre-puffs';

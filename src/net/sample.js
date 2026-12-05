@@ -49,6 +49,7 @@ export function sampleTruck(car, s, extra) {
   if (extra.reverse) f |= F.REVERSE;
   if (extra.running) f |= F.RUNNING;
   if (extra.inRun) f |= F.IN_RUN;
+  if (extra.lights) { f |= F.LIGHTS; if (extra.lights === 2) f |= F.HIGH; } // [daynight]
   if (extra.line) { f |= F.HOOKED; if (extra.line.taut) f |= F.TAUT; s.anchor.x = extra.line.anchor.x; s.anchor.y = extra.line.anchor.y; s.anchor.z = extra.line.anchor.z; s.line = extra.line.L; }
   else { s.anchor.x = s.anchor.y = s.anchor.z = 0; s.line = 0; }
   s.flags = f;

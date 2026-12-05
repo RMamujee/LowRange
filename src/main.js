@@ -38,6 +38,9 @@ import { setupWinch, WINCH_CONTROLS } from './winch/index.js'; // [winch] winch,
 import { mountNet, netFrame } from './net/entry.js'; // [net] multiplayer: a menu button; the rest of src/net/ loads only when used
 
 import { leanStep } from './physics_step.js'; // [perf]
+import { MAP } from './terrain.js'; // [daynight] a map module may export its own DAYNIGHT palette
+import { DayNight } from './daynight/sky.js'; // [daynight]
+import { startLights } from './daynight/store.js'; // [daynight] ?lights=1|2
 
 const H = 1 / 200;           // physics step
 const MAX_STEPS = 12;        // per frame; beyond this the game slows down instead of spiralling
@@ -112,6 +115,10 @@ if (MAP_ID !== 'jungle') scene.add(buildBackdrop()); // [jungle] open sea all ro
 // [gfx comfort] everything built so far is world: graded a step back so the vehicle (added
 // later, unmarked) stays the most saturated thing on screen (gfx/toon.js markWorld)
 markWorld(scene);
+// [daynight] time of day on every map (src/daynight/): sky, fog, light, key light direction, stars and
+// moon from one hour value and the map's palette; the local truck's headlights as shader lamps
+const dayNight = new DayNight({ scene, sun, sunDir: SUN_DIR, pipeline: pixels, camera, mapId: MAP_ID, map: MAP });
+dayNight.lampsFrom = () => view?.lamps;
 
 // ---------------- particles (dust, mud, water, debris) ----------------
 // [tyre fx] tyre effects, crash debris and smoke live in src/fx/tyre_fx.js; the bogs' deformable
@@ -221,7 +228,7 @@ function updateCrawl(p, dt) {
   game.guide = courses.guide(); // [spawns] after a stage / section spawn it points at that gate (joinAt)
   game.crawl = courses.snapshot();
 }
-const input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, lights: startLights }; // [daynight] lights: 0 off, 1 low, 2 high beam
 const keys = new Set();
 let crawlLimit = false;
 let parkBrake = true;   // latching parking brake (P); every fresh truck starts with it on
@@ -456,7 +463,7 @@ function updateTyres(dt) {
   const adv = tyreAdvisor.update(car, input, dt);
   if (adv) toast(adv.text, adv.kind === 'warn' ? 2.6 : 4);
 }
-const hudState = () => ({ car, spec, input, game, race, parkBrake, matInfo: MAT_INFO });
+const hudState = () => ({ car, spec, input, game, race, parkBrake, matInfo: MAT_INFO, sky: dayNight }); // [daynight] sky: the minimap's clock
 function updateHud(dt) {
   if (toastTimer > 0) toastTimer -= dt;
   hud.update(dt, hudState());
@@ -540,7 +547,7 @@ const CONTROLS = [
   ['Backspace', isRace ? 'respawn repaired at your last spawn (grid or checkpoint)' : isCrawl ? 'respawn repaired: course start if you began it, else last spawn' : 'respawn repaired: start of the crawl you began, else last spawn'],
   ['Y', isRace ? 'restart the race from the grid' : isCrawl ? 'restart the stage / section you are in, repaired' : 'restart the trail you are on (as Backspace on one you began)'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
   ...WINCH_CONTROLS, // [winch] K anchor / hook, U / O in / out, L unhook
-  ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT / LT pedals, RB / LB shift, X clutch, B handbrake, A park brake'], ['Gamepad', 'Y range, D-pad up 4WD, left / right lockers, down respawn'], ['Gamepad', 'View camera, Start pause, R3 map'], ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc / Tab', 'pause / resume (Tab pauses while driving)'],
+  ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT / LT pedals, RB / LB shift, X clutch, B handbrake, A park brake'], ['Gamepad', 'Y range, D-pad up 4WD, left / right lockers, down respawn'], ['Gamepad', 'View camera, Start pause, R3 map, L3 headlights'], ['1', 'headlights: off / low / high beam'], // [daynight] ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc / Tab', 'pause / resume (Tab pauses while driving)'],
 ];
 const controlsHtml = CONTROLS.map(([k, v]) => `<div class="ck"><kbd><span>${k}</span></kbd><span>${v}</span></div>`).join('');
 $('menuControls').innerHTML = controlsHtml;
@@ -558,6 +565,7 @@ const KEYMAP = {
   KeyR: 'range', KeyQ: 'lockF', KeyE: 'lockR', KeyF: '4wd', KeyG: 'rsteer', KeyT: 'tyres', KeyI: 'ignition',
   KeyC: 'autoclutch', Backspace: 'recover', KeyY: 'restart', KeyV: 'camera', KeyN: 'mute', KeyM: 'map', KeyJ: 'spawns', KeyH: 'help', KeyP: 'park',
   PageUp: 'up', PageDown: 'down', ArrowUp: 'up', ArrowDown: 'down',
+  Digit1: 'lights', // [daynight] headlights off / low / high
 };
 
 function action(name) {
@@ -586,6 +594,7 @@ function action(name) {
     case 'help': hud.toggleHelp(); break;
     case 'map': hud.toggleMap(); break;
     case 'spawns': hud.toggleSpawns(); break; // [spawns]
+    case 'lights': input.lights = ((input.lights | 0) + 1) % 3; audio.clunk(); toast(['Headlights off', 'Headlights: low beam', 'Headlights: high beam'][input.lights], 1.2); break; // [daynight]
     case 'park': parkBrake = !parkBrake; audio.clunk(); toast(parkBrake ? 'Parking brake ON' : 'Parking brake released', 1.4); break;
   }
   if (msg && (name === 'up' || name === 'down')) hud.nudgeShifter();
@@ -666,7 +675,7 @@ function readInput(dt) {
       if (pressed(5)) action('up'); if (pressed(4)) action('down'); if (pressed(3)) action('range');
       if (pressed(12)) action('4wd'); if (pressed(14)) action('lockF'); if (pressed(15)) action('lockR');
       if (pressed(8)) action('camera'); if (pressed(13)) action('recover'); if (pressed(9)) openMenu();
-      if (pressed(0)) action('park'); if (pressed(11)) action('map');
+      if (pressed(0)) action('park'); if (pressed(11)) action('map'); if (pressed(10)) action('lights'); // [daynight] L3
       if (b(2) > 0.1) clutch = Math.max(clutch, b(2));
       if (b(1) > 0.5) hb = true;
       pad.buttons.forEach((x, i) => { padPrev[i] = x.value > 0.5; });
@@ -863,6 +872,7 @@ function frame(now) {
   // accumulator below zero and froze the truck until it climbed back (seconds on a slow CPU)
   const dt = clamp((now - last) / 1000, 0, 0.05);
   last = now; clock += dt;
+  dayNight.frame(dt, playing && !paused); // [daynight] the clock runs while driving; aims the key light before the camera places it
   if (car) {
     if (playing) readInput(dt);
     const inp = playing ? (race && race.holding ? raceHold : input) : idleInput;
@@ -948,4 +958,4 @@ function getMud(o) {
 // [net] multiplayer (src/net/): reads the game, adds a menu button, loads the rest on demand
 mountNet({ game, courses, toast: (m, s) => toast(m, s), scene, camera, getCar: () => car, getInput: () => input, getRace: () => race, isDriving: () => playing && !paused, mapId: MAP_ID, maps: MAPS, winch, noOutline, getMud });
 // expose for debugging in the console
-window.__game = { get quality() { return qualityState(); }, hud, get parkBrake() { return parkBrake; }, get paused() { return paused; }, get car() { return car; }, get view() { return view; }, get activeTrail() { return game.active; }, get race() { return race; }, map: MAP_ID, world, input, cam: camState, garage, spawns: SPAWNS, spawnAt, get lastSpawn() { return lastSpawn; }, get crawl() { return crawl?.snapshot() ?? null; }, get tyres() { return car?.tyre.state ?? null; }, fx, mudView, winch, gfx: { renderer, pixels, scene, camera, sun } };
+window.__game = { get quality() { return qualityState(); }, hud, get parkBrake() { return parkBrake; }, get paused() { return paused; }, get car() { return car; }, get view() { return view; }, get activeTrail() { return game.active; }, get race() { return race; }, map: MAP_ID, world, input, cam: camState, garage, spawns: SPAWNS, spawnAt, get lastSpawn() { return lastSpawn; }, get crawl() { return crawl?.snapshot() ?? null; }, get tyres() { return car?.tyre.state ?? null; }, fx, mudView, winch, dayNight, gfx: { renderer, pixels, scene, camera, sun } };

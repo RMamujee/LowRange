@@ -9,6 +9,8 @@
 
 import { setDisplayGrade } from './gfx/pipeline.js';
 import { LADDER, FIXED, QualityGovernor, isSoftwareGL } from './gfx/quality.js';
+import { clock as dayClock, setHour, setRunning, setDayMinutes, onClockChange } from './daynight/store.js'; // [daynight]
+import { DAY_LENGTHS, fmtClock } from './daynight/clock.js';
 
 const KEY = 'lowrange.settings.v1';
 
@@ -219,6 +221,10 @@ function mount() {
         ${Object.entries(LOOKS).map(([k, l]) => `<button data-v="${k}">${l.label}</button>`).join('')}
       </span></div>
       ${GRADE_KEYS.map((k) => `<div class="row"><span>${k[0].toUpperCase() + k.slice(1)} <b data-gv="${k}"></b></span><input type="range" min="${SLIDER.min * 100}" max="${SLIDER.max * 100}" step="1" data-k="${k}"></div>`).join('')}
+      <div class="row"><span>Time of day <b data-tod></b></span><input type="range" min="0" max="95" step="1" data-k="hour"></div>
+      <div class="row"><span>Day length</span><span class="seg" data-k="dayLen">
+        ${DAY_LENGTHS.map((m) => `<button data-v="${m}">${m} MIN</button>`).join('')}<button data-v="stop">STOP</button>
+      </span></div>
       <div class="row"><span>Master volume <b data-vol="volume"></b></span><input type="range" min="0" max="100" step="1" data-k="volume"></div>
       <div class="row"><span>Engine volume <b data-vol="engineVolume"></b></span><input type="range" min="0" max="100" step="1" data-k="engineVolume"></div>
       <div class="row"><span>Effects volume <b data-vol="effectsVolume"></b></span><input type="range" min="0" max="100" step="1" data-k="effectsVolume"></div>
@@ -235,6 +241,10 @@ function mount() {
   root.querySelectorAll('[data-k=look] button').forEach((b) => b.addEventListener('click', () => setSetting('look', b.dataset.v)));
   for (const k of GRADE_KEYS) root.querySelector(`[data-k=${k}]`).addEventListener('input', (e) => setSetting(k, e.target.value / 100));
   for (const k of VOL_KEYS) root.querySelector(`[data-k=${k}]`).addEventListener('input', (e) => setSetting(k, e.target.value / 100));
+  // [daynight] the hour in quarter hours; a day length starts the clock, STOP holds it
+  root.querySelector('[data-k=hour]').addEventListener('input', (e) => setHour(e.target.value / 4));
+  root.querySelectorAll('[data-k=dayLen] button').forEach((b) => b.addEventListener('click', () => { if (b.dataset.v === 'stop') setRunning(false); else { setDayMinutes(+b.dataset.v); setRunning(true); } }));
+  onClockChange(() => syncUi());
   root.querySelector('[data-k=mute]').addEventListener('change', (e) => setSetting('mute', e.target.checked));
   root.querySelector('[data-k=showFps]').addEventListener('change', (e) => setSetting('showFps', e.target.checked));
   fsBtn.addEventListener('click', () => toggleFullscreen());
@@ -283,6 +293,9 @@ async function syncUi() {
     root.querySelector(`[data-k=${k}]`).value = Math.round(state[k] * 100);
     root.querySelector(`[data-vol=${k}]`).textContent = Math.round(state[k] * 100) + '%';
   }
+  root.querySelector('[data-k=hour]').value = Math.floor(dayClock.hour * 4) % 96; // [daynight]
+  root.querySelector('[data-tod]').textContent = fmtClock(dayClock.hour);
+  root.querySelectorAll('[data-k=dayLen] button').forEach((b) => b.classList.toggle('on', b.dataset.v === 'stop' ? !dayClock.running : dayClock.running && +b.dataset.v === dayClock.dayMinutes));
   root.querySelector('[data-k=mute]').checked = state.mute;
   root.querySelector('[data-k=showFps]').checked = state.showFps;
   const d = desktop();

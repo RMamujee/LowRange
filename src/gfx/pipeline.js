@@ -17,7 +17,7 @@
 // rest of the opaque scene, so they never get outlined and never outline what's behind them.
 import * as THREE from 'three';
 import { OUTLINE, SKY_BANDS } from './palette.js';
-import { installToon, setToonSun, OUTLINE_ID } from './toon.js';
+import { installToon, setToonSun, OUTLINE_ID, resetToonLook } from './toon.js';
 import { TEX_BIAS } from './pixeltex.js';
 
 export const NO_OUTLINE_ORDER = 10; // renderOrder for noOutline() objects: after other opaques
@@ -46,6 +46,9 @@ uniform vec3 uKnee;       // shoulder knee (1 = off), black lift, vignette stren
 uniform bool uSkyOn;
 uniform vec3 uSky[5];     // stepped sky bands, horizon .. zenith (linear)
 uniform mat4 uProjInv, uCamWorld;
+uniform vec4 uNight;      // [daynight] stars 0..1, moon 0..1, star cells per radian, 0
+uniform vec3 uMoonDir;    // towards the moon (world)
+float skyHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 const float BAYER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
 ivec2 clampP(ivec2 p) { return clamp(p, ivec2(0), ivec2(uSize) - 1); }
 float invZ(ivec2 p) {
@@ -73,11 +76,23 @@ void main() {
     // sky: golden bands by view elevation, ordered-dither seams on the internal pixel grid
     vec2 ndc = (vec2(ip) + 0.5) / uSize * 2.0 - 1.0;
     vec4 v = uProjInv * vec4(ndc, 1.0, 1.0);
-    float el = normalize(mat3(uCamWorld) * (v.xyz / v.w)).y;
+    vec3 dir = normalize(mat3(uCamWorld) * (v.xyz / v.w));
+    float el = dir.y;
     float t = clamp(el / 0.42, 0.0, 1.0) * 4.0;
     float d = (BAYER[(ip.y & 3) * 4 + (ip.x & 3)] + 0.5) / 16.0;
     int i = int(floor(t)); i = fract(t) > d ? i + 1 : i;
     c = uSky[min(i, 4)];
+    // [daynight] stars, fixed in the sky, about one game pixel each (cells sized to a pixel) and
+    // fading towards the horizon; the moon, a cream disc with a one-step halo
+    if (uNight.x > 0.01 && el > 0.04) {
+      float h = skyHash(floor(dir * uNight.z));
+      if (h > 0.9965) c = mix(c, vec3(0.92, 0.9, 0.8) * (0.55 + 0.45 * fract(h * 917.0)), uNight.x * smoothstep(0.04, 0.25, el));
+    }
+    if (uNight.y > 0.01) {
+      float m = dot(dir, uMoonDir);
+      if (m > 0.99965) c = mix(c, vec3(0.96, 0.93, 0.82), uNight.y);
+      else if (m > 0.9985) c = mix(c, c + vec3(0.05, 0.06, 0.08), uNight.y);
+    }
   }
   if (uEdge > 0.0) {
     float w = invZ(ip);
@@ -185,6 +200,7 @@ export class PixelPipeline {
         uLine: { value: new THREE.Vector3(...LINE) }, uGrade: { value: new THREE.Vector3(1, 1, 1) }, uKnee: { value: new THREE.Vector3(1, 0, 0) },
         uSkyOn: { value: !!sky }, uSky: { value: (sky || SKY_BANDS).map((h) => new THREE.Color(h)) },
         uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
+        uNight: { value: new THREE.Vector4(0, 0, 1000, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
       },
     });
     this.blit = new THREE.ShaderMaterial({
@@ -243,6 +259,9 @@ export class PixelPipeline {
     if (!this.w) this.setSize(innerWidth, innerHeight);
     applyCull(camera);
     setToonSun(sun);
+    // [daynight] the game's pipeline sets its time-of-day look (src/daynight/sky.js); any other one
+    // (the garage preview) renders in the day look with no lamps
+    if (this.beforeRender) this.beforeRender(camera); else resetToonLook();
     TEX_BIAS.value = this.texBias || 0; // (per pipeline: the garage preview has its own scale)
     if (sun && sun.castShadow) snapShadow(sun);
     r.setRenderTarget(this.rt);

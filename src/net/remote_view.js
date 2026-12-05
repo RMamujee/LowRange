@@ -109,10 +109,10 @@ export class RemoteTruck {
     this.scene = scene; this.spec = spec; this.color = color;
     this.puppet = new Puppet(spec);
     this.view = new VehicleView(scene, this.puppet);
-    // the reverse lamps' light pool is a real spot light: a light per remote truck would cost every lit
-    // pixel on screen, so remote trucks keep the glowing lenses only
-    if (this.view.lamps?.spot) this.view.lamps.spot.visible = false;
-    this.lamps = { brake: 0, handbrake: false };
+    // lamps: remote trucks show glowing lenses only (brake, reverse, [daynight] headlights). The light
+    // pools and beams are shader lamps lit for the local truck alone (src/daynight/sky.js), so a remote
+    // truck adds no light.
+    this.lamps = { brake: 0, handbrake: false, lights: 0 };
     this.tag = null; this.name = '';
     this.tagY = (spec.chassis.size[1] / 2) + 1.9;
     this.noOutline = noOutline;
@@ -175,6 +175,7 @@ export class RemoteTruck {
     const d = this.puppet.dt;
     d.gear = s.flags & 2 ? -1 : 0; d.running = !!(s.flags & 4);
     this.lamps.brake = s.flags & 1 ? 1 : 0;
+    this.lamps.lights = s.flags & 64 ? (s.flags & 128 ? 2 : 1) : 0; // [daynight] F.LIGHTS, F.HIGH
     const cp = camera?.position;
     const dist = cp ? Math.hypot(cp.x - s.p.x, cp.y - s.p.y, cp.z - s.p.z) : 0;
     _sph.center.set(s.p.x, s.p.y, s.p.z);

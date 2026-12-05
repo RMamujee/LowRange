@@ -95,13 +95,20 @@ Pick a map in the menu, or open it directly with `?map=park|crawl|jungle|desert|
 | J | spawn points |
 | M | map and waypoints |
 | V / Z / X / mouse drag | camera / zoom / orbit |
+| 1 | headlights: off / low beam / high beam |
 | N | mute |
 | H | help (every key) |
 | F10 | settings |
 | Esc (or Tab) | pause menu |
 
 A gamepad works too: RT / LT pedals, RB / LB shift, X clutch, B handbrake, A parking brake, Y range, D-pad
-up 4WD, left / right lockers, down respawn, View camera, Start pause, R3 map.
+up 4WD, left / right lockers, down respawn, View camera, Start pause, R3 map, L3 headlights.
+
+Time of day passes on every map while you drive (day length 24 minutes by default; the dark hours pass twice
+as fast, so a whole day takes about 20 real minutes). Settings
+(F10) sets the time of day, the day length (12, 24, 48 or 96 minutes) or stops the clock; the minimap
+shows the time. For screenshots and tests: `?time=21:30` starts at that hour with the clock stopped
+(`&clock=run` lets it run), `?lights=1` or `2` starts with low or high beam.
 
 ## Run it locally
 

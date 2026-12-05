@@ -271,7 +271,7 @@ export function signMaterial(texture, extra = {}) {
   m.userData.world = false;
   m.onBeforeCompile = (shader) => {
     toonPatch(shader, m);
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = '#define TOON_GLOW_DIM\n' + shader.fragmentShader // [daynight] the self-light dims at night (gfx/toon.js uWorldGlow)
       .replace('#include <map_fragment>', `#ifdef USE_MAP\n  diffuseColor *= texture(map, vMapUv, ${MIP_BIAS.toFixed(2)});\n#endif`)
       .replace('#include <emissivemap_fragment>', `#ifdef USE_EMISSIVEMAP\n  totalEmissiveRadiance *= texture(emissiveMap, vEmissiveMapUv, ${MIP_BIAS.toFixed(2)}).rgb;\n#endif`);
   };
