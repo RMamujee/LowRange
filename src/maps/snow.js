@@ -242,7 +242,7 @@ const TRAIL_DEFS = [
   // Icefall Stair (double black, set pieces): from the Crag Road over the Frostback tors: an iced
   // talus fan, a glazed slab, an ice-glazed staircase, a chockstone, frozen potholes, a frozen
   // crest, a twist on the far side
-  { name: 'Icefall Stair', diff: 'dblack', width: 5.4, maxGrade: 0.32, glaze: 0.4, snow: 0.06, snap: ['Crag Road', 'Crag Road'],
+  { name: 'Icefall Stair', diff: 'dblack', width: 5.4, maxGrade: 0.32, glaze: 0.25, snow: 0.06, snap: ['Crag Road', 'Crag Road'],
     pts: [[235, 183], [255, 228], [278, 264], [298, 300], [304, 340], [318, 380], [352, 398], [386, 378], [396, 338], [408, 300], [440, 266]],
     cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
     crawl: { base: [6, 6], ends: 10, start: 22, pieces: [
@@ -412,7 +412,7 @@ function bake() {
       let best = null, onRoadTread = false, roadBerm = 0;
       for (const c of perPath.values()) if (PATHS[c.pi].kind === 'road' && c.d < PATHS[c.pi].width / 2 + 1) onRoadTread = true;
       for (const c of perPath.values()) { const sc = PATHS[c.pi].wide && onRoadTread ? c.d : c.score; if (!best || sc < best.sc) best = { ...c, sc }; }
-      let pathId = -1, wideTone = 0;
+      let pathId = -1, wideTone = 0, dusted = false;
       if (best) {
         let num = 0, den = 0, W = 0;
         const hNat = h;
@@ -454,25 +454,29 @@ function bake() {
             const sh = shapeAt(p, best.s, best.lat, 1.8);
             depth = p.snow ?? 0.2;
             mat = MAT.SNOW;
+            // a dusting (under 0.1 m) over a rock bed: the tyres cut through it to the rock, so the
+            // floor grips as rock (looks snowed over); deeper snow on a crawl is the soft snow medium
+            if (depth < 0.1) { mat = MAT.ROCK; dusted = true; depth = 0; }
             if (p.floor === 'ice') {
               // the frozen creek: ice down the middle, snow drifted against the banks and the rocks
               const edge = Math.abs(best.lat) / Math.max(1, best.hw);
-              if (edge < 0.55 + 0.25 * tn && sh.zone !== 'garden') { mat = MAT.ICE; depth = 0; }
+              if (edge < 0.55 + 0.25 * tn && sh.zone !== 'garden') { mat = MAT.ICE; depth = 0; dusted = false; }
             }
             if (sh.rock) {
               // bare slabs: rock, or ice where the trail is glazed
+              dusted = false;
               if (p.glaze && tn > 1 - 2 * p.glaze - 0.3) { mat = MAT.ICE; depth = 0; } else { mat = MAT.ROCK; depth = Math.min(depth, 0.03); }
             }
             if (p.wide) wideTone = 30;
           }
         } else if (W > 0.3) depth *= 1 - W * 0.6;
       }
-      if (wTH > 0.5) { mat = MAT.SNOW; depth = 0; }
+      if (wTH > 0.5) { mat = MAT.SNOW; depth = 0; dusted = false; }
       depth = Math.max(depth * (wTH > 0 ? 1 - wTH : 1), roadBerm);
       if (mat === MAT.ROCK || mat === MAT.ICE) depth = mat === MAT.ROCK ? Math.min(depth, 0.03) : 0;
       if (depth < 0.03) depth = 0;
       // the mountain wall (out of reach): snow lying in streaks and ledges on the rock, so it reads as snowy peaks
-      let look = mat;
+      let look = dusted && mat === MAT.ROCK ? MAT.SNOW : mat;
       if (mat === MAT.ROCK && edgeDist(x, z) > 505 && fbm(x * 0.045 + 3, z * 0.045 - 1, 2) + 0.25 * fbm(x * 0.2, z * 0.2, 1) > -0.05) look = MAT.SNOW;
       GRID.h[idx] = h; GRID.vis[idx] = h + depth; GRID.mat[idx] = mat; GRID.path[idx] = pathId; GRID.look[idx] = look; GRID.tone[idx] = wideTone;
     }
@@ -537,10 +541,13 @@ function crawlRocks(rocks) {
       const sd = Rw() < 0.5 ? -1 : 1, w = t.halfWidthAt(s), p = pathPoint(t, s), lat = sd * ((sd > 0 ? w.left : w.right) + 0.7 + Rw() * 3.2), x = p.x - p.tz * lat, z = p.z + p.tx * lat;
       if (!onAnyPath(x, z, 0.5)) Ew.embedded(x, z, 0.4 + Rw() * 0.7, 0.08 + Rw() * 0.17);
     }
-    // [snow] glazed rock: a share of the trail's rocks iced over (own random stream, so the layout
-    // doesn't move): MAT.ICE where a tyre touches them (common.js buildTerrainPhysics)
+    // [snow] glazed rock: a share of the trail's standing rocks iced over (own random stream, so the
+    // layout doesn't move): MAT.ICE where a tyre touches them (common.js buildTerrainPhysics). The
+    // embedded relief stones stay bare: glazing those put ice under the tyres that have to push the
+    // truck up the next rock, and the Cruiser stuck there.
     const G = rng(9290 + ti);
-    for (const r of [...K.rocks, ...Ew.rocks]) { if (t.glaze && G() < t.glaze) r.ice = true; rocks.push(r); }
+    for (const r of K.rocks) { if (t.glaze && G() < t.glaze) r.ice = true; rocks.push(r); }
+    for (const r of Ew.rocks) rocks.push(r);
   }
   for (const r of out) rocks.push(r);
 }
