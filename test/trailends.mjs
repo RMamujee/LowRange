@@ -9,13 +9,13 @@
 //    centre line (main.js updateTrails' GateRuns), a staged course driven through its gates (CrawlCourse)
 // are all within a few metres of the start, and the finish ones of the finish. Driving a gate trail the
 // wrong way (from its finish) never starts a run.
-//   node test/trailends.mjs            (all crawl maps)     MAP=park|crawl|jungle|desert node test/trailends.mjs
+//   node test/trailends.mjs            (all crawl maps)     MAP=park|crawl|jungle|desert|snow node test/trailends.mjs
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 if (!process.env.MAP) {
   let failed = 0;
-  for (const m of ['park', 'crawl', 'jungle', 'desert']) {
+  for (const m of ['park', 'crawl', 'jungle', 'desert', 'snow']) {
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { env: { ...process.env, MAP: m }, stdio: 'inherit' });
     if (r.status !== 0) failed++;
   }

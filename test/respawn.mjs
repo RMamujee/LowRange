@@ -8,13 +8,13 @@
 //  - after finishing the trail, or picking another spawn point, the trail start is forgotten;
 //  - every trail start (a gate trail's start: trails run one way; every course start) takes a settled truck.
 // Placement is checked as test/spawns.mjs checks spawn points: 3 s on the parking brake in neutral.
-// usage: MAP=park|race|crawl|jungle|desert node test/respawn.mjs [rigs=taco,lc70]   (no MAP: all five)
+// usage: MAP=park|race|crawl|jungle|desert|snow node test/respawn.mjs [rigs=taco,lc70]   (no MAP: all six)
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 if (!process.env.MAP) {
   let failed = 0;
-  for (const m of ['park', 'race', 'crawl', 'jungle', 'desert']) {
+  for (const m of ['park', 'race', 'crawl', 'jungle', 'desert', 'snow']) {
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { env: { ...process.env, MAP: m }, stdio: 'inherit' });
     if (r.status !== 0) failed++;
   }

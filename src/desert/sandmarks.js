@@ -12,8 +12,11 @@ const N = 2400;        // quads in the ring (about 300 m of marks per wheel)
 const STEP = 0.5;      // metres of travel per segment
 const LIFE = 240;      // seconds for a mark to fade out
 
+// [snow] the snow map lays its tyre tracks with the same ring (src/snow/view.js): opts picks the
+// surface it marks, the colour, the life and the opacity (the defaults are the desert's sand marks)
 export class SandMarks {
-  constructor(scene) {
+  constructor(scene, { mat = MAT.SAND, color = 0x6e4630, life = LIFE, alpha = 0.32, keep = 0.45, name = 'sand-marks' } = {}) {
+    this.mat = mat; this.life = life; this.alpha = alpha; this.keep = keep;
     this.pos = new Float32Array(N * 4 * 3);
     this.col = new Float32Array(N * 4 * 4);
     this.born = new Float32Array(N).fill(-1e9);
@@ -25,10 +28,10 @@ export class SandMarks {
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     // lit like the ground (toon bands), a dark, slightly reddened sand tone at low opacity
-    const m = new THREE.MeshStandardMaterial({ color: 0x6e4630, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     m.userData.world = true;
     this.mesh = new THREE.Mesh(g, m);
-    this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.name = 'sand-marks';
+    this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.name = name;
     noOutline(this.mesh);
     scene.add(this.mesh);
     this.next = 0; this.t = 0; this.fadeT = 0;
@@ -43,7 +46,7 @@ export class SandMarks {
     const w = car.spec.tire.width * 0.85;
     for (let i = 0; i < 4; i++) {
       const ws = car.wheelState[i], p = car.wheels[i].translation();
-      if (!ws.grounded || ws.mat !== MAT.SAND) { this.last[i] = null; continue; }
+      if (!ws.grounded || ws.mat !== this.mat) { this.last[i] = null; continue; }
       const L = this.last[i];
       if (!L) { this.last[i] = { x: p.x, z: p.z }; continue; }
       const dx = p.x - L.x, dz = p.z - L.z, d = Math.hypot(dx, dz);
@@ -51,7 +54,7 @@ export class SandMarks {
       if (d > 3) { this.last[i] = { x: p.x, z: p.z }; continue; } // teleport or airborne jump: no streak
       // a segment from the last point to here, `w` wide; deeper (darker) with wheelspin
       const nx = -dz / d * w / 2, nz = dx / d * w / 2, k = this.next;
-      const a = 0.32 + Math.min(0.2, (ws.slip || 0) * 0.05);
+      const a = this.alpha + Math.min(0.2, (ws.slip || 0) * 0.05);
       const quad = [[L.x + nx, L.z + nz], [L.x - nx, L.z - nz], [p.x + nx, p.z + nz], [p.x - nx, p.z - nz]];
       quad.forEach(([x, z], j) => {
         const o = (k * 4 + j) * 3;
@@ -66,9 +69,9 @@ export class SandMarks {
       this.fadeT = 0;
       for (let k = 0; k < N; k++) {
         const age = this.t - this.born[k];
-        if (age > LIFE * 1.2) continue;
-        const f = Math.max(0, 1 - age / LIFE);
-        for (let j = 0; j < 4; j++) { const c = (k * 4 + j) * 4 + 3; if (this.col[c] > 0.45 * f) { this.col[c] = 0.45 * f; this.allColour = true; } }
+        if (age > this.life * 1.2) continue;
+        const f = Math.max(0, 1 - age / this.life);
+        for (let j = 0; j < 4; j++) { const c = (k * 4 + j) * 4 + 3; if (this.col[c] > this.keep * f) { this.col[c] = this.keep * f; this.allColour = true; } }
       }
     }
     // upload only what changed: the new quads' range (positions and colours), all colours after a fade

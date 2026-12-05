@@ -24,6 +24,7 @@ const G = 9.81;
 
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 const MUDC = RAMP.mud.map(lin), WATERC = lin(0xdcecf0), FOGC = lin(FOG);
+const SNOWC = RAMP.snow.map(lin); // [snow] clumps of snow off the tread
 const rand = Math.random;
 
 const LUMP_VERT = /* glsl */ `
@@ -209,6 +210,8 @@ export class TyreFx {
     // dust per surface: dryness (none in mud or water)
     this.dry = new Float32Array(16); const M = opts.MAT;
     this.dry[M.ROAD] = 1.0; this.dry[M.DIRT] = 0.85; this.dry[M.SAND] = 0.7; this.dry[M.GRAVEL] = 0.55;
+    if (M.SNOW !== undefined) this.dry[M.SNOW] = 0.9; // [snow] powder kicked up like dust, white (MAT_INFO colour)
+    this.snowy = false; // [snow] the coat is snow (picked up in deep snow), not mud: snow-coloured clumps, no splats, it falls off
   }
 
   // a point on the current wheel's tread at angle th from the bottom towards the back, and its
@@ -270,7 +273,9 @@ export class TyreFx {
       const surf = Math.abs(ws.spin) * R;            // tread speed around the hub (m/s)
       const ground = this.o.heightAt(c.x, c.z);
       const mat = ws.grounded ? ws.mat : -1;
-      const inMud = mat === MAT.MUD, inWater = mat === MAT.WATER;
+      const inSnow = mat === MAT.SNOW && (ws.sink || 0) > 0.03; // [snow] sunk into deep snow: it packs onto the tyre like mud
+      const inMud = mat === MAT.MUD || inSnow, inWater = mat === MAT.WATER;
+      if (inSnow) this.snowy = true; else if (mat === MAT.MUD) this.snowy = false;
       // a point on the tread at angle th from the bottom, towards the back, and its velocity (into T)
       const W = this._w8; W[0] = dx; W[1] = dy; W[2] = dz; W[3] = bx; W[4] = by; W[5] = bz; W[6] = R;
       this._c = c; this._lv = lv; this._av = av;
@@ -283,7 +288,7 @@ export class TyreFx {
         let rate = inMud ? 3 + shed * (14 + surf * 4) + Math.min(24, slip * 4) : carried * shed * (10 + surf * 2);
         if (inMud && (ws.sink || 0) > 0.05 && sp > 3) rate += (ws.sink * 50) * Math.min(1, (sp - 3) / 6); // bow wave
         this.acc[i] += Math.min(70, rate) * B * dt;
-        const ramp = MUDC;
+        const ramp = this.snowy ? SNOWC : MUDC;
         while (this.acc[i] >= 1) {
           this.acc[i] -= 1;
           const bow = inMud && (ws.sink || 0) > 0.05 && sp > 3 && rand() < 0.25;
@@ -304,7 +309,7 @@ export class TyreFx {
           const shade = rand(), base = shade < 0.5 ? ramp[2] : shade < 0.85 ? ramp[1] : ramp[3];
           const wv = 0.8 + rand() * 0.25; // wet mud is darker
           col[0] = base[0] * wv; col[1] = base[1] * wv; col[2] = base[2] * wv;
-          this.lump(px, py, pz, vx, vy, vz, size, col, 2.5, size < 0.03 ? 0.9 : 0.3, 0, inMud ? 1 : 0.4);
+          this.lump(px, py, pz, vx, vy, vz, size, col, 2.5, size < 0.03 ? 0.9 : 0.3, this.snowy ? 2 : 0, inMud && !this.snowy ? 1 : 0.4); // ([snow] snow clumps (kind 2) leave no splat)
         }
       }
       // ---- water: drops off the tread and a bow splash, plus mist at speed
@@ -340,7 +345,7 @@ export class TyreFx {
           const fast = Math.min(1, sp / 25);
           const kick = 0.4 + Math.min(1.4, slip * 0.35);
           const life = 1.4 + rand() * 1.0 + fast * (2.2 + rand() * 1.5);
-          const heavy = mat === MAT.SAND ? 1.6 : 1; // sand drops back sooner
+          const heavy = mat === MAT.SAND ? 1.6 : mat === MAT.SNOW ? 1.25 : 1; // sand drops back sooner ([snow] powder a little sooner)
           this.puff(c.x + (rand() - 0.5) * Wt, ground + 0.12 + rand() * 0.2, c.z + (rand() - 0.5) * Wt,
             cv.x * 0.3 + bx * kick + (rand() - 0.5) * 1.2, 0.6 + rand() * 0.8 + fast * 0.5, cv.z * 0.3 + bz * kick + (rand() - 0.5) * 1.2,
             0.35 + rand() * 0.25 + fast * 0.4, 3.5 + fast * 3.5 + rand() * 1.5, col, (0.16 + rand() * 0.1) * (0.7 + 0.3 * dry) * (1 + slip * 0.04), life / heavy, (0.16 + fast * 0.14) / heavy, 1.5 * heavy);
@@ -374,11 +379,14 @@ export class TyreFx {
     // lower bodywork: spray from spinning / fast tyres in mud builds up; fords wash it slowly
     if (anyMud) {
       let spray = 0;
-      for (const ws of car.wheelState) if (ws.grounded && ws.mat === MAT.MUD) spray += Math.abs(ws.spin) * R * 0.004 + (ws.slip || 0) * 0.008;
+      for (const ws of car.wheelState) if (ws.grounded && (ws.mat === MAT.MUD || (ws.mat === MAT.SNOW && (ws.sink || 0) > 0.03))) spray += Math.abs(ws.spin) * R * 0.004 + (ws.slip || 0) * 0.008 + (ws.mat === MAT.SNOW ? (ws.sink || 0) * sp * 0.004 : 0);
       this.bodyMud = Math.min(1, this.bodyMud + spray * dt);
       this.mudAge = 0;
     } else this.mudAge += dt;
     if (anyWater) this.bodyMud = Math.max(0, this.bodyMud - dt * 0.04 * (1 + sp * 0.15));
+    // [snow] caked snow doesn't dry on: it falls off with speed (and slowly melts parked): a full coat
+    // goes in about 45 s of driving at 50 km/h, about 4 min standing
+    if (this.snowy && !anyMud) this.bodyMud = Math.max(0, this.bodyMud - dt * (0.004 + sp * 0.0012));
     this.cpu += performance.now() - t0;
   }
 

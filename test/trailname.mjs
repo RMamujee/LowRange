@@ -5,13 +5,13 @@
 // another trail's corridor too (two trails sharing ground: a junction, a crossing); they are printed.
 // Also checks the naming rule for a run in progress (namedTrail): a run keeps its trail in its own
 // corridor or in none, and gives way to the trail whose corridor the truck is in.
-//   node test/trailname.mjs            (all crawl maps)     MAP=park|crawl|jungle|desert node test/trailname.mjs
+//   node test/trailname.mjs            (all crawl maps)     MAP=park|crawl|jungle|desert|snow node test/trailname.mjs
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 if (!process.env.MAP) {
   let failed = 0;
-  for (const m of ['park', 'crawl', 'jungle', 'desert']) {
+  for (const m of ['park', 'crawl', 'jungle', 'desert', 'snow']) {
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { env: { ...process.env, MAP: m }, stdio: 'inherit' });
     if (r.status !== 0) failed++;
   }

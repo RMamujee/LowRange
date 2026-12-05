@@ -4,9 +4,9 @@
 // the map lists (steps, climbs, bogs, fords, course sections, and every 2 m stretch of a crawl trail,
 // each line, each way) has a post ahead of the stuck truck within reach and in sight. A post set inside a
 // wide corridor's edge (a canyon with sheer walls) must be well off every line through it.
-//   node test/recovery_points.mjs            all five maps, each in its own process (maps bake at import)
+//   node test/recovery_points.mjs            all six maps, each in its own process (maps bake at import)
 //   node test/recovery_points.mjs crawl      one map
-const MAPS = ['park', 'race', 'crawl', 'jungle', 'desert'];
+const MAPS = ['park', 'race', 'crawl', 'jungle', 'desert', 'snow'];
 const one = process.argv[2];
 if (!one) {
   const { spawnSync } = await import('node:child_process');
@@ -92,6 +92,6 @@ for (const cx of r.cruxes) {
 const unc = r.uncovered.map((cx) => `${cx.kind} ${cx.pathName}${cx.line ? ' ' + cx.line : ''} ${cx.sig > 0 ? 'fwd' : 'back'} s=${cx.s}`);
 check(!missing.length && !r.uncovered.length, `every crux and stretch has a recovery post within ${RP.REACH} m, ahead and in sight${missing.length + unc.length ? ': ' + [...missing, ...unc].slice(0, 12).join('; ') + (missing.length + unc.length > 12 ? ` (+${missing.length + unc.length - 12} more)` : '') : ''}`);
 // the obvious ones by name, where the map has them
-const want = { park: [['Bog Run', 'bog'], ['Granite Steps', 'step'], ['Widowmaker Falls', 'step']], crawl: [['The Gauntlet', 'ford'], ['The Gauntlet', 'bog'], ['The Gauntlet', 'section'], ['Cobble Gully', 'section']], jungle: [['Ember Stairs', 'step'], ['Smokehole Ridge', 'step'], ['Fernfall Gorge', 'step'], ['Riverbed Run', 'ford']], desert: [['Redwall Stairway', 'step'], ['Goblin Reef', 'step'], ['Tortoise Domes', 'step']], race: [['Dust Bowl Circuit', 'ford']] }[one] ?? [];
+const want = { park: [['Bog Run', 'bog'], ['Granite Steps', 'step'], ['Widowmaker Falls', 'step']], crawl: [['The Gauntlet', 'ford'], ['The Gauntlet', 'bog'], ['The Gauntlet', 'section'], ['Cobble Gully', 'section']], jungle: [['Ember Stairs', 'step'], ['Smokehole Ridge', 'step'], ['Fernfall Gorge', 'step'], ['Riverbed Run', 'ford']], desert: [['Redwall Stairway', 'step'], ['Goblin Reef', 'step'], ['Tortoise Domes', 'step']], snow: [['Icefall Stair', 'step']], race: [['Dust Bowl Circuit', 'ford']] }[one] ?? [];
 for (const [name, kind] of want) check(r.cruxes.some((c) => c.pathName === name && c.kind === kind && c.post), `${name}: its ${kind} cruxes are found and covered`);
 process.exit(fails ? 1 : 0);

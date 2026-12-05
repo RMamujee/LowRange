@@ -25,6 +25,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { generateRocks, generateTrees, buildTerrainPhysics, heightAt, TRAILS, ROADS, GRID, SIZE, RES, pathPoint } from '../src/terrain.js';
 import { RATING } from '../src/maps/widecrawl.js';
 import { ALL_VEHICLES } from '../src/specs.js';
+import { studGrip } from '../src/garage.js';
+const withStuds = (sp) => (process.env.STUDS === '1' ? { ...sp, tire: { ...sp.tire, studs: true, grip: studGrip(sp.tire.grip || {}) } } : sp);
 import { Vehicle } from '../src/vehicle.js';
 await RAPIER.init();
 const H = 1 / 200;
@@ -172,7 +174,7 @@ function plan(t, G, spec, from, dear, startLat = null) {
 const ids = (process.argv[2] || 'lc70,taco,wrx').split(','), secs = +(process.argv[3] || 1200);
 const grids = new Map();
 for (const id of ids) {
-  const spec = ALL_VEHICLES.find((v) => v.id === id), res = [];
+  const spec = withStuds(ALL_VEHICLES.find((v) => v.id === id)), res = []; // STUDS=1: studded tyres (garage) [snow]
   for (const t of wide) {
     if (!grids.has(t)) grids.set(t, corridorGrid(t));
     const G = grids.get(t), dear = new Map();

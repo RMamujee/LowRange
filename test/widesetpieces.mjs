@@ -24,6 +24,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { generateRocks, generateTrees, buildTerrainPhysics, heightAt, TRAILS, pathPoint } from '../src/terrain.js';
 import { ALL_VEHICLES } from '../src/specs.js';
+import { studGrip } from '../src/garage.js';
+const withStuds = (sp) => (process.env.STUDS === '1' ? { ...sp, tire: { ...sp.tire, studs: true, grip: studGrip(sp.tire.grip || {}) } } : sp);
 import { Vehicle } from '../src/vehicle.js';
 await RAPIER.init();
 const H = 1 / 200;
@@ -32,7 +34,7 @@ const rocks = generateRocks();
 const terrain = buildTerrainPhysics(RAPIER, world, rocks, generateTrees(rocks));
 world.step();
 const rigId = process.argv[2] || 'lc70', tf = (process.argv[3] || '').toLowerCase(), pf = (process.argv[4] || 'all').toLowerCase();
-const spec = ALL_VEHICLES.find((v) => v.id === rigId);
+const spec = withStuds(ALL_VEHICLES.find((v) => v.id === rigId)); // STUDS=1: studded tyres (garage) [snow]
 const trails = TRAILS.filter((t) => t.pieces && t.name.toLowerCase().includes(tf));
 
 // ---- the surface over the corridor, in (s, lat) ----

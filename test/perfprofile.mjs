@@ -5,7 +5,7 @@
 // render-target sizes, and load time + bytes. Serve a production build first (npx vite preview).
 //
 //   CHROME=<chromium.exe> PORT=4173 node test/perfprofile.mjs [maps] [variants] > out.json
-//     maps:     park,race,crawl,jungle,desert (default all)
+//     maps:     park,race,crawl,jungle,desert,snow (default all)
 //     variants: comma list of name=WxH@dpr/cpuRate[/quality]   e.g. 1x=1600x900@1/1,4x=1600x900@1/4
 //               (quality: auto | low | medium | high | none = the build's default)
 //   GPU=1 asks for the real GPU (D3D11); default is the tests' SwiftShader software GL, whose GPU
@@ -15,7 +15,7 @@ import { chromium } from 'playwright';
 
 const PORT = process.env.PORT || 4173;
 const SECS = +(process.env.SECS || 10);
-const maps = (process.argv[2] || 'park,race,crawl,jungle,desert').split(',');
+const maps = (process.argv[2] || 'park,race,crawl,jungle,desert,snow').split(',');
 const variants = (process.argv[3] || '1x=1600x900@1/1,4x=1600x900@1/4,6x=1600x900@1/6,dpr2=1600x900@2/1,4k=3840x2160@1/1')
   .split(',').map((s) => {
     const [name, spec] = s.split('=');

@@ -239,6 +239,7 @@ export function audioStateFrom(car, kmh) {
     scrape: car.crash ? car.crash.scrape : 0,
     winch: w ? (w.state && typeof w.state === 'object' ? w.state : w) : null,
     tyres: car.tyre ? car.tyre.state : null, // [tyre pressure] { psi, target, inflating, deflating }
+    studs: !!sp.tire.studs, // [snow] studded tyres tick on hard ground
   };
 }
 
@@ -467,11 +468,15 @@ export class EngineAudio {
       const vs = Math.abs(w.spin || 0) * R, slip = w.slip || 0;
       roll += vs;
       const m = w.mat;
-      const hard = m === MAT.ROCK || m === MAT.TARMAC || m === MAT.WOOD;
+      const hard = m === MAT.ROCK || m === MAT.TARMAC || m === MAT.WOOD || m === MAT.ICE; // ([snow] ice scrubs like hard ground)
       if (m === MAT.MUD) { mix.mud++; mudSpin += vs + slip; } else if (m === MAT.WATER) { mix.water++; mix.dirt += 0.6; }
       else if (m === MAT.SAND) mix.sand++; else if (m === MAT.GRAVEL) { mix.gravel++; mix.dirt += 0.5; }
       else if (m === MAT.ROCK) mix.rock++; else if (m === MAT.TARMAC) mix.tarmac++;
-      else if (m === MAT.WOOD) { mix.tarmac += 0.5; mix.rock += 0.5; } else if (m === MAT.ROAD) { mix.dirt += 0.6; mix.gravel += 0.4; } else mix.dirt++;
+      else if (m === MAT.WOOD) { mix.tarmac += 0.5; mix.rock += 0.5; } else if (m === MAT.ROAD) { mix.dirt += 0.6; mix.gravel += 0.4; }
+      else if (m === MAT.SNOW) { mix.sand += 0.8; mix.gravel += 0.2; } else if (m === MAT.ICE) mix.tarmac++; // [snow] snow: a soft crunch; ice: a hard hum
+      else mix.dirt++;
+      // [snow] studs: a steel tick on hard ground (rock, tarmac, ice), like fine gravel under the tread
+      if (s.studs && (hard || m === MAT.ICE)) mix.gravel += 0.6;
       // scrub: slip past a threshold, weighted by load; hard ground scrubs, loose ground sprays
       const ex = clamp((slip - 0.35) / 2.2) * clamp((w.load ?? 4000) / 6000, 0.3, 1.2);
       scrub += hard ? ex : 0;

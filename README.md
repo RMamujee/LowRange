@@ -27,13 +27,14 @@ Needs a desktop browser with a keyboard or a gamepad.</p>
 
 ## What's in it
 
-- **Five maps:** Trail Park, The Gauntlet, Coralume Island, Sunfall Basin and the Race Track (see *Maps*).
+- **Six maps:** Trail Park, The Gauntlet, Coralume Island, Sunfall Basin, Brimfrost Valley and the Race Track
+  (see *Maps*).
 - **Rated trails**, green / blue / black / double black, with signs, markers, start and finish gates. Runs are
   one-way and timed, with splits on The Gauntlet and the side courses.
 - **Nine double-black set-piece trails**, each a run of named obstacles (domes, spines, squeezes, chockstones,
   pour-overs, potholes, a stone arch) rather than repeated ledges.
 - **Three rigs:** the Trail Pickup, the Cruiser 76 and the Rally Sedan.
-- **Garage:** paint and wheel colour, tyres and tread, start pressure, lift, springs, damping, travel, engine,
+- **Garage:** paint and wheel colour, tyres, tread and studs, start pressure, lift, springs, damping, travel, engine,
   gearing, diffs and armour, saved per rig.
 - **Drivetrain you drive:** a manual gearbox, high and low range, 2WD / 4WD, front and rear lockers, an
   auto-clutch you can turn off (and stall), and on-board inflation to air down for rock and up for the road.
@@ -41,6 +42,8 @@ Needs a desktop browser with a keyboard or a gamepad.</p>
   post ahead or behind and winch yourself out, forwards or backwards.
 - **Damage:** crumpling bodywork, broken glass and lamps, bent suspension, a holed radiator, a seized engine.
 - **Mud** that ruts and bogs you down, and stays on the truck until a ford washes it off.
+- **Snow and ice:** powder you sink into and plough through, tracks that pack down firmer, drifts that belly
+  you out, and ice where the brakes and the throttle need a light foot (or studded tyres).
 - **Backspace respawns** a repaired truck at the start of the crawl you began; **J** jumps to any spawn point.
 - **Multiplayer rooms** for up to 8 players: see each other's trucks with name tags, winch each other, see each
   other's mud and paint, compare run times. Browser to browser, no server of ours and no account.
@@ -60,10 +63,14 @@ Needs a desktop browser with a keyboard or a gamepad.</p>
   momentum), a dry lake, an arch to drive under and seven crawls: green Coyote Wash, blue Saffron Sea Crossing
   and Whaleback Slickrock, black Knucklebone Canyon and three double blacks (Redwall Stairway, Goblin Reef,
   Tortoise Domes).
+- **Brimfrost Valley:** a snowbound mountain valley. Plowed roads (iced on the climbs), an ice road straight
+  across the frozen Glasswater lake, deep drifts in the lee of wind-combed ridges, and four crawls on snow and
+  ice: green Pinewood Drifts, blue Silver Creek Bed (a frozen creek), black Windslab Traverse and double-black
+  Icefall Stair (glazed granite set pieces).
 - **Race Track:** the Dust Bowl Circuit, 1.3 km of dirt with jumps, whoops, a rock garden and a splash; laps,
   checkpoints and best laps.
 
-Pick a map in the menu, or open it directly with `?map=park|crawl|jungle|desert|race`.
+Pick a map in the menu, or open it directly with `?map=park|crawl|jungle|desert|snow|race`.
 
 ## Rigs
 
@@ -151,7 +158,10 @@ playtest checklist), [docs/ART_STYLE.md](docs/ART_STYLE.md), [docs/MODELING_SPEC
 - **Terrain:** a 1 m heightfield with humps, ruts and potholes, plus embedded rocks for the sub-metre bumps;
   fixed rock for the obstacles; small loose stones that tyres kick and roll.
 - **Mud and sand:** tyres sink by their load and footprint, plough ruts that stay, and dig in when they spin;
-  the desert's dunes carry a sand depth.
+  the desert's dunes carry a sand depth. Brimfrost Valley's snow is the same machinery with its own character:
+  little spring-back, tracks that pack firmer with each pass, low pressure for flotation, bellying in drifts.
+- **Ice:** grip about 0.12 rolling and 0.07 sliding (packed snow 0.30), so a locked wheel keeps sliding and a
+  stop from 50 km/h takes over 100 m; studded tyres bring it to about 0.34 / 0.27.
 - **Water:** fords, creeks and shallow surf are drivable; on Coralume Island deep sea tows you back to a road.
 
 Two more rigs, the Billy Goat rock buggy and the Mule expedition truck, are parked until they get Blender models:
@@ -168,7 +178,8 @@ Headless physics checks run in Node (rig ids are in `src/specs.js`), for example
 - `node test/recovery_points.mjs`: recovery posts on every map
 - `node test/damage.mjs`, `node test/crash.mjs`, `node test/slowcrawl.mjs`: damage, crash scenarios on the real
   bodies, and no damage from slow crawling
-- `node test/tyrepressure.mjs`, `node test/mud.mjs`, `node test/sand.mjs`: tyre pressure, mud and deep sand
+- `node test/tyrepressure.mjs`, `node test/mud.mjs`, `node test/sand.mjs`, `node test/snowice.mjs`: tyre pressure, mud, deep sand,
+  snow, ice and studs
 - `node test/ledgeclimb.mjs`, `node test/tipangle.mjs`, `node test/stairgrade.mjs`: what each rig can climb and
   where it tips
 - `node test/trails.mjs <rigs> <seconds>` (`MAP=park|jungle|desert`), `node test/crawl.mjs <rigs>`,
