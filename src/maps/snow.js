@@ -242,7 +242,7 @@ const TRAIL_DEFS = [
   // Icefall Stair (double black, set pieces): from the Crag Road over the Frostback tors: an iced
   // talus fan, a glazed slab, an ice-glazed staircase, a chockstone, frozen potholes, a frozen
   // crest, a twist on the far side
-  { name: 'Icefall Stair', diff: 'dblack', width: 5.4, maxGrade: 0.32, glaze: 0.1, snow: 0.06, snap: ['Crag Road', 'Crag Road'],
+  { name: 'Icefall Stair', diff: 'dblack', width: 5.4, maxGrade: 0.32, glaze: 0.25, snow: 0.06, snap: ['Crag Road', 'Crag Road'],
     pts: [[235, 183], [255, 228], [278, 264], [298, 300], [304, 340], [318, 380], [352, 398], [386, 378], [396, 338], [408, 300], [440, 266]],
     cross: { k: 0.4, up: 0.12, down: 0.12, from: 2.4 },
     crawl: { base: [6, 6], ends: 10, start: 22, pieces: [
