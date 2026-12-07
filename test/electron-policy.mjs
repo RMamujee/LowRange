@@ -1,10 +1,11 @@
 // Unit test for the desktop shell's URL / path policy (electron/policy.cjs): app:// path
-// traversal and the shell.openExternal allow-list. No Electron needed: node test/electron-policy.mjs
+// traversal, the shell.openExternal allow-list, the relay allow-list and the page's CSP (also the web
+// build's). No Electron needed: node test/electron-policy.mjs
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp, RELAY_HOSTS } = require('../electron/policy.cjs');
+const { resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp, RELAY_HOSTS, appCsp, withCspMeta } = require('../electron/policy.cjs');
 
 let fails = 0;
 const check = (name, got, want) => {
@@ -70,6 +71,19 @@ for (const u of [
   'file:///x', 'not a url', '',
 ]) check(`net deny ${u}`, isAllowedNet(u), false);
 check('CSP connect-src names exactly the relays', relayCsp() === relayFile.map((h) => 'wss://' + h).join(' '), true);
+
+// ---- the page's CSP (one policy: the desktop header, and the web build's <meta> tag) ----
+const want = [
+  "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+  "font-src 'self' data:", `connect-src 'self' data: blob: ${relayFile.map((h) => 'wss://' + h).join(' ')}`, "media-src 'self' data: blob:",
+  "worker-src 'self' blob:", "object-src 'none'", "frame-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+].join('; ');
+check('desktop CSP: the policy the shell has always sent (no unsafe-eval, no remote script, relays only)', appCsp(), want);
+check('web <meta> CSP: the same minus frame-ancestors (a meta tag cannot carry it; vercel.json sends it)', appCsp({ meta: true }), want.replace("; frame-ancestors 'none'", ''));
+for (const bad of ["'unsafe-eval'", 'http:', 'https:', 'ws:', '*']) check(`CSP has no ${bad} source`, appCsp().split(/[ ;]+/).includes(bad), false);
+const html = withCspMeta('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8" />\n<script type="module" src="./a.js"></script></head></html>');
+check('the meta tag is written first in <head>, before any script', /<head>\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; [^"]+">\n<meta charset/.test(html) && html.indexOf('http-equiv') < html.indexOf('<script'), true);
+check('the meta tag is written once', html.split('http-equiv').length - 1, 1);
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
