@@ -822,6 +822,7 @@ function resumeDrive() {
   if (!paused) return;
   paused = false;
   garage.close();
+  savedPsi = null; // [tyre pressure] a garage save may have cleared the saved live pressure (garage.js saveBuild): save it again
   audio.setMuted(muted);
   $('menu').classList.add('hidden');
   if ($('menu').contains(document.activeElement)) document.activeElement.blur();   // no menu button keeps keyboard focus while driving
