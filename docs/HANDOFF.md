@@ -36,6 +36,32 @@ Work lands on `main` through feature branches; `git branch -a` shows any not mer
 | Desktop | Electron offline game (`npm run desktop`, `npm run dist:win`), unsigned. F10 settings, F11 / Alt+Enter fullscreen. |
 | Art | glTF vehicles (`public/models/vehicles/`), procedural fallback, set dressing in `src/art/`; Blender world files per map in `art/blender/`. |
 
+## Bug-fix and security pass (2026-12-06)
+
+Details: `docs/reviews/BUGS.md` (entries 18 to 28) and `docs/reviews/SECURITY.md` (rewritten: it now covers multiplayer).
+
+- **Open, the owner's call: room codes can be worked out from the public relays** (SECURITY.md M1). A code
+  has about 30 bits and Trystero publishes an unsalted hash of it, so a watcher can find a room, join it and
+  see the players' IP addresses. A fix (longer codes, or a secret in the invite link) breaks old / new
+  client compatibility. The public `SECURITY.md` says rooms are not private.
+- Multiplayer hardening (`src/net/`, `test/net_hostile.mjs`): a peer's name / look changes are applied at
+  most once a second (they rebuild its truck); snapshot velocities are clamped; invisible characters are
+  stripped from names; a winch request must be on screen 600 ms before Enter accepts it, and a player
+  turned down is refused for 5 s. PROTO is still 1.
+- The web build now carries the desktop shell's CSP as a `<meta>` tag (written at build time by
+  `vite.config.js` from `electron/policy.cjs`; the dev server is unchanged) and `vercel.json` sends
+  `frame-ancestors 'none'` and the other security headers. Vercel's preview toolbar is blocked by the CSP
+  on preview deployments. Not yet checked: the headers on a real deployment, and multiplayer over the real
+  relays from the built page (a listed relay is allowed out and other hosts are blocked, checked in headless Chrome).
+- Licence notices for the bundled libraries are written to `dist/licenses/` and added to the desktop
+  build's `extraResources`. `npm run dist:win` has not been run since.
+- `npm audit --omit=dev` is clean. What is left is `tar`, `glob` and `minimatch` under electron-builder
+  (build time only); the fix would force electron-builder down to 25.x.
+- Brimfrost Lodge moved from (70, 214) to (81, 208): its collider stood across the Valley Loop's last leg.
+- Playtest: the lodge and the loop's last leg; gable ends from outside; the Ember Falls and Riptide Ravine
+  plunge pools now show water; headlights through Esc and through a map switch; Backspace with a winch
+  line hooked (front and rear); Spotter camera with the truck on its nose.
+
 ## Trail names and trail ends (2026-11-29, every map)
 
 Two playtest bugs: the HUD named another trail ("Bog Run" on Widowmaker Falls, "Saffron Sea Crossing" on Knucklebone Canyon), and trail ends were shown as starts.

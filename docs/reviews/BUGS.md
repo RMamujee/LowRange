@@ -406,6 +406,53 @@ so the big map's Gauntlet row shows a running clock on the side course's time.
 
 ---
 
+## Bug-fix and security pass 2026-12-06 (base fc2c972)
+
+Three passes in separate worktrees (core sim, maps and visuals, security), merged on `integration`.
+The security findings are in `docs/reviews/SECURITY.md`. Checked after the merge: the node tests named
+below, `npm run build`, and every map loaded from the built `dist` in headless Chrome with no console
+errors and no CSP violations. Entries 21, 22, 23 and 26 are in `main.js`, which no node test loads:
+they were fixed from reading and are not yet confirmed in a browser.
+
+- **18. HIGH: Brimfrost Lodge stood across the Valley Loop.** `src/maps/snow.js` PROPS: the main
+  lodge's box collider reached 5.2 m onto the tread of the loop's last leg and covered its centre line.
+  Moved from (70, 214) to (81, 208), size and rotation unchanged: 7 m clear of every road edge. New
+  `test/mapprops.mjs` (all six maps: no prop collider on a road, trail or track tread, no tree inside a prop).
+- **19. MEDIUM: Coralume Island's two plunge pools were invisible.** `src/art/jungle/water.js`: the Ember
+  Falls pool and the triple blacks' plunge pool were wound facing down and culled from above (single-sided
+  water). Winding reversed; `test/junglecheck.mjs` checks every water triangle faces up.
+- **20. LOW: lodge gable ends faced in** (`src/snow/props.js`), so the attic showed from outside. Winding
+  reversed; new `test/snowlodge.mjs`.
+- **21. LOW: headlights and tail lamps went out behind the pause menu** (`main.js` frame loop passed no
+  input while paused; the lamps read that as all off).
+- **22. LOW: a map switch turned the headlights off** (`main.js` `switchMap`: the reload did not carry `?lights=`).
+- **23. LOW: the parking brake reminder survived a respawn** (`main.js` `startDrive`: a raw `setTimeout`;
+  now on the run timers).
+- **24. LOW: Spotter camera stood on the truck when the truck was on its nose or tail** (`src/cam_clear.js`
+  `spot()`: zero flat forward). Keeps the last good forward; case added to `test/camclear.mjs`.
+- **25. LOW: a respawn with the winch line hooked covered the respawn toast** with "Winch line unhooked
+  and stowed" (`src/winch/controller.js` `attach`). The line is now stowed quietly on a respawn or an
+  in-place rebuild, front and rear; L still shows its toast. `test/winch.mjs` part F used to expect the
+  toast and now expects none: the owner may want it back.
+- **26. LOW: the live tyre pressure was not saved again** after changing the garage start pressure and
+  changing it back (`main.js` `resumeDrive` now clears `savedPsi`).
+- **27. LOW: `?time=12:75` read as 13:15** (`src/daynight/clock.js` `parseClock`); minutes over 59 are
+  now rejected. Case added to `test/daynight.mjs`.
+- **28. LOW (leaks):** the reverse lens material (`src/art/lamps.js`) and each truck's winch drum
+  materials (`src/winch/view.js`) were never disposed. `test/lamps.mjs`, new `test/winchview.mjs`.
+- **Tests widened:** `test/waypoints.mjs` runs on all six maps; the `widesetpieces` audit compares the
+  island, the desert and the snow map.
+
+Found, not fixed:
+- Caldera Wall still has no finish spawn. Swept every metre within 26 m of the finish gate: the only
+  ground that passes grade and roughness is Coast Road tarmac about 15 m lower. It needs a pad or a spur.
+- Desert camp (`src/maps/desert.js`): two small rocks sit inside the `camp-tank` collider. Hidden, harmless.
+- Snow dressing (`src/snow/view.js`): shrubs and snow mounds are kept off paths but not off the lodge
+  buildings. Not checked in a browser.
+- Falling snow (`src/snow/view.js`): `t % 3600` makes every flake jump once an hour.
+- `recovery_points` (2 failures) and `MAP=jungle widesetpieces audit` (Lava Tongue, Gorge Holes) fail the
+  same way on unmodified main, as HANDOFF already notes.
+
 ## Exercised with no bug found
 
 - **Every key binding and HUD lamp/button** (R, Q, E, F, G, T, I, C, V, M, H, Backspace, Y, wheel,
