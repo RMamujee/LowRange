@@ -885,7 +885,7 @@ function frame(now) {
     }
     if (n === MAX_STEPS) acc = 0;
     looseProps.update(car.chassis.translation()); looseProps.sync(); // [physics props]
-    view.update(playing ? input : null);
+    view.update(playing || paused ? input : null); // paused: the lamps stay as they were (headlights on at night behind the menu)
     winch.frame(car, view, dt, keys, playing && !paused, !!(game.active?.assisted || courses?.focus?.assisted || race?.assisted)); // [winch] keys, line, board
     updateCamera(dt);
     // [map views] jungle: level of detail, water, and deep-sea recovery to the nearest road; desert: sand tyre marks
