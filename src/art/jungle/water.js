@@ -116,11 +116,12 @@ export function buildCreek() {
     const quad = [[a, -1], [a, 1], [b, -1], [b, -1], [a, 1], [b, 1]];
     for (const [p, sd] of quad) { pos.push(p.x + nx * half * sd, p.w + 0.02, p.z + nz * half * sd); col.push(c.r, c.g, c.b); }
   }
-  // the pool
+  // the pool (each fan triangle wound centre, a1, a0: facing up, like the ribbon; single-sided water
+  // wound the other way is culled from above)
   const PL = MAP.POOL, SEG = 20;
   for (let k = 0; k < SEG; k++) {
     const a0 = (k / SEG) * Math.PI * 2, a1 = ((k + 1) / SEG) * Math.PI * 2;
-    for (const [x, z] of [[PL.x, PL.z], [PL.x + Math.cos(a0) * PL.r, PL.z + Math.sin(a0) * PL.r], [PL.x + Math.cos(a1) * PL.r, PL.z + Math.sin(a1) * PL.r]]) { pos.push(x, PL.w + 0.03, z); col.push(blue.r, blue.g, blue.b); }
+    for (const [x, z] of [[PL.x, PL.z], [PL.x + Math.cos(a1) * PL.r, PL.z + Math.sin(a1) * PL.r], [PL.x + Math.cos(a0) * PL.r, PL.z + Math.sin(a0) * PL.r]]) { pos.push(x, PL.w + 0.03, z); col.push(blue.r, blue.g, blue.b); }
   }
   // the triple blacks' water (a cascade's stream down its tiers, its plunge pool), in the same mesh
   const TW = MAP.TRAIL_WATER;
@@ -132,7 +133,7 @@ export function buildCreek() {
     }
     for (const q of TW.pools) for (let k = 0; k < SEG; k++) {
       const a0 = (k / SEG) * Math.PI * 2, a1 = ((k + 1) / SEG) * Math.PI * 2;
-      for (const [x, z] of [[q.x, q.z], [q.x + Math.cos(a0) * q.r, q.z + Math.sin(a0) * q.r], [q.x + Math.cos(a1) * q.r, q.z + Math.sin(a1) * q.r]]) { pos.push(x, q.y, z); col.push(blue.r, blue.g, blue.b); }
+      for (const [x, z] of [[q.x, q.z], [q.x + Math.cos(a1) * q.r, q.z + Math.sin(a1) * q.r], [q.x + Math.cos(a0) * q.r, q.z + Math.sin(a0) * q.r]]) { pos.push(x, q.y, z); col.push(blue.r, blue.g, blue.b); }
     }
   }
   const geo = new THREE.BufferGeometry();
