@@ -119,6 +119,30 @@ export class TowLink {
   }
 }
 
+// Consent to be winched: another player's 'ask' shows a prompt, Enter accepts. Enter is also the spawn list's key
+// (and a peer can send an ask at any moment), so an Enter only accepts a request that has been on screen for
+// ASK.ARM ms, was not a key another handler already used (the spawn list prevents its default), and was not a
+// held key's repeat. A peer whose ask was turned down (L, or no answer in time) is answered no for ASK.COOL ms,
+// and a repeat of the request already on screen changes nothing, so asks can't be used to flood the prompt.
+export const ASK = { ARM: 600, COOL: 5000, KEEP: 64 };
+export class AskGate {
+  constructor() { this.cool = new Map(); }
+  // an 'ask' from peer id at now; pending: the request on screen ({ id, at } or null); busy: we can't take a line
+  // now (already on one, not driving). 'show': a new prompt; 'same': theirs is already up; 'no': answer no
+  offer(id, now, pending, busy) {
+    if (pending && pending.id === id) return 'same';
+    if (busy || pending || now < (this.cool.get(id) ?? -Infinity)) return 'no';
+    return 'show';
+  }
+  // the request from id was turned down or timed out
+  refused(id, now) {
+    this.cool.delete(id); this.cool.set(id, now + ASK.COOL);
+    if (this.cool.size > ASK.KEEP) this.cool.delete(this.cool.keys().next().value); // oldest first: bounded
+  }
+  // may this key event accept the request on screen?
+  canAccept(pending, now, e) { return !!pending && now - pending.at >= ASK.ARM && !e?.defaultPrevented && !e?.repeat; }
+}
+
 // The winching end (A): a moving anchor for the local Winch, kept on the other truck's hook point.
 // The Winch reads x, y, z, v (velocity), freq, r; `anchor` is left unset so no strap is drawn and the
 // line's ground test ignores the last r + 0.35 m around the hook.

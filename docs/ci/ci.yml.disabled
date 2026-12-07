@@ -37,8 +37,14 @@ jobs:
         run: npm audit signatures
       - name: No local paths in PNG metadata
         run: node scripts/png-metadata.mjs
-      - name: Desktop shell URL policy
+      - name: Desktop shell URL policy and the page CSP
         run: node test/electron-policy.mjs
+      - name: Web headers, CSP meta and licence notices
+        run: node test/web_policy.mjs
+      - name: Multiplayer protocol and hostile peers
+        run: |
+          node test/net_protocol.mjs
+          node test/net_hostile.mjs
       - name: Physics / garage / race tests
         run: |
           node test/brake.mjs

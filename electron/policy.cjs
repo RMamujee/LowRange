@@ -42,4 +42,32 @@ function isAllowedNet(url) {
 // the CSP's connect-src entries for them
 const relayCsp = () => RELAY_HOSTS.map((h) => `wss://${h}`).join(' ');
 
-module.exports = { EXTERNAL_ALLOW, RELAY_HOSTS, resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp };
+// The page's Content Security Policy: one policy for both builds. The desktop shell sends it as a header on
+// every app:// response (main.cjs); the web build carries it as a <meta> tag that vite.config.js writes into
+// dist/index.html (meta: true leaves out frame-ancestors, which a meta tag can't carry: vercel.json sends that
+// one as a header). 'wasm-unsafe-eval': Rapier instantiates its inlined WASM; style 'unsafe-inline': the
+// <style> blocks and style attributes of the menus; blob: / data: for three.js textures and models.
+function appCsp({ meta = false } = {}) {
+  return [
+    "default-src 'none'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' data: blob: ${relayCsp()}`, // the multiplayer signalling relays (electron/relays.json) only
+    "media-src 'self' data: blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    ...(meta ? [] : ["frame-ancestors 'none'"]),
+  ].join('; ');
+}
+// index.html with the policy as the first thing in <head> (the web build)
+function withCspMeta(html) {
+  const tag = `<meta http-equiv="Content-Security-Policy" content="${appCsp({ meta: true })}">`;
+  return html.replace(/<head(\s[^>]*)?>/i, (h) => `${h}\n${tag}`);
+}
+
+module.exports = { EXTERNAL_ALLOW, RELAY_HOSTS, resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp, appCsp, withCspMeta };

@@ -8,7 +8,7 @@
 const { app, BrowserWindow, Menu, protocol, session, shell, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { resolveAppPath, isAllowedExternal, isAllowedNet, relayCsp } = require('./policy.cjs');
+const { resolveAppPath, isAllowedExternal, isAllowedNet, appCsp } = require('./policy.cjs');
 
 const APP_ID = 'com.rmamujee.lowrange';
 const SCHEME = 'app';
@@ -17,21 +17,9 @@ const ORIGIN = `${SCHEME}://${HOST}`;
 const DIST = path.join(__dirname, '..', 'dist');
 const IS_DEV = !app.isPackaged;
 
-const CSP = [
-  "default-src 'none'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  `connect-src 'self' data: blob: ${relayCsp()}`, // the multiplayer signalling relays (electron/relays.json) only, let out only while in a room (netOn below)
-  "media-src 'self' data: blob:",
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-].join('; ');
+// electron/policy.cjs (shared with the web build); its connect-src names the signalling relays, which the
+// webRequest filter below still lets out only while the player is in a room (netOn)
+const CSP = appCsp();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',

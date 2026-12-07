@@ -135,8 +135,9 @@ export function decodeState(bytes, out) {
   out.time = dv.getUint32(o, true); o += 4;
   for (const k of XYZ) { const v = dv.getInt32(o, true) / 1000; o += 4; if (v < -POS_LIM || v > POS_LIM) return false; out.p[k] = v; }
   if (!getQuat(dv, o, out.q)) return false; o += 7;
-  for (const k of XYZ) { out.v[k] = dv.getInt16(o, true) / 100; o += 2; }
-  for (const k of XYZ) { out.w[k] = dv.getInt16(o, true) / 500; o += 2; }
+  // the wire range (i16) is a little wider than what an honest sender encodes: held to the same limits
+  for (const k of XYZ) { out.v[k] = clamp(dv.getInt16(o, true) / 100, -V_LIM, V_LIM); o += 2; }
+  for (const k of XYZ) { out.w[k] = clamp(dv.getInt16(o, true) / 500, -W_LIM, W_LIM); o += 2; }
   for (let i = 0; i < 4; i++) {
     for (let a = 0; a < 3; a++) { out.wl[i * 3 + a] = clamp(dv.getInt16(o, true) / 2000, -LOCAL_LIM, LOCAL_LIM); o += 2; }
     out.steer[i] = clamp(dv.getInt16(o, true) / 10000, -ANG_LIM, ANG_LIM); o += 2;
@@ -163,8 +164,11 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 // Display text: no control characters, no markup meaning (it is only ever set as textContent, but
 // angle brackets are dropped anyway), collapsed spaces, capped length.
-// control characters, zero-width and bidirectional marks, line / paragraph separators, angle brackets
-const BAD_CHARS = new RegExp('[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069<>]', 'g');
+// control characters, zero-width and bidirectional marks (the Arabic letter mark too), line / paragraph
+// separators, invisible fillers and joiners that would make a name look blank or like someone else's
+// (soft hyphen, combining grapheme joiner, Hangul fillers, Khmer inherent vowels, Mongolian selectors,
+// word joiner and invisible operators, the BOM), angle brackets
+const BAD_CHARS = new RegExp('[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0<>]', 'g');
 export function cleanText(s, max) {
   if (typeof s !== 'string') return '';
   let t = s.slice(0, max * 4).replace(BAD_CHARS, '').replace(/\s+/g, ' ').trim();
