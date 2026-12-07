@@ -776,6 +776,7 @@ mapBtns.forEach((b) => b.addEventListener('click', () => selectMap(b.dataset.id)
 function switchMap() {
   const o = ['optAuto', 'optLow', 'optAir'].map((id) => ($(id).checked ? 1 : 0)).join('');
   const q = new URLSearchParams({ map: selectedMap, car: String(selected), o, go: '1' });
+  if (input.lights) q.set('lights', String(input.lights)); // [daynight] the headlights stay as they were on the new map (store.js startLights)
   const cover = document.createElement('div');
   cover.id = 'loading'; cover.className = 'm-cover'; cover.textContent = `Loading ${mapName(selectedMap)}…`;
   document.body.appendChild(cover);
