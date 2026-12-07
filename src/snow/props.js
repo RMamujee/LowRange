@@ -106,7 +106,7 @@ function roof(W, D, H0, pitch, over = 0.5) {
   // gable ends
   for (const sx of [-1, 1]) {
     const tri = new THREE.BufferGeometry(), x = sx * W / 2, z0 = sx > 0 ? D / 2 : -D / 2; // (wound to face out)
-    tri.setAttribute('position', new THREE.Float32BufferAttribute([x, H0, -z0, x, H0, z0, x, H0 + D / 2 * pitch, 0], 3));
+    tri.setAttribute('position', new THREE.Float32BufferAttribute([x, H0, z0, x, H0, -z0, x, H0 + D / 2 * pitch, 0], 3));
     geos.push(prep(tri, () => LOG));
   }
   return geos;
