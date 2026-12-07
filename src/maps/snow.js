@@ -501,7 +501,7 @@ export const PLACES = [
 export const PROPS = [];
 {
   const put = (kind, x, z, hx, hy, hz, rotY = 0) => PROPS.push({ kind, x, y: heightAt(x, z) + hy - 0.05, z, hx, hy, hz, rotY });
-  put('lodge-main', 70, 214, 6.5, 2.4, 4.2, 0.1);
+  put('lodge-main', 81, 208, 6.5, 2.4, 4.2, 0.1); // (east of the Valley Loop's last leg: at 70, 214 it stood across the road)
   put('lodge-cabin', 42, 210, 3.0, 1.6, 2.4, -0.25);
   put('lodge-cabin', 96, 200, 3.0, 1.6, 2.4, 0.45);
   put('lodge-shed', 26, 196, 1.6, 1.2, 1.2, -0.4);
