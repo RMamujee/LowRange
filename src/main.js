@@ -857,7 +857,7 @@ function startDrive({ fresh = false } = {}) {
   playing = true;
   if (isRace) toast(`${spec.name} on the grid: 4-HI, ${car.dt.gearLabel === 'N' ? 'neutral' : '1st gear'}. Go on green; Up / Down arrows or the mouse wheel shift.`, 3.5);
   else toast(`${spec.name}: ${car.dt.range === 'low' ? '4-LOW' : 'HIGH'} range, neutral. Arrow Up (or mouse wheel up) for first gear.`, 3.5);
-  if (parkBrake) setTimeout(() => { if (parkBrake && playing) toast('Parking brake is ON: press P to release it', 3.5); }, 3700);
+  if (parkBrake) later(() => { if (parkBrake && playing) toast('Parking brake is ON: press P to release it', 3.5); }, 3700); // (a respawn drops it)
 }
 renderCards();
 selectMap(MAP_ID);
