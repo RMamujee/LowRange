@@ -285,6 +285,15 @@ PADS.push(LIGHTHOUSE);
 const RL = [30 - 0.878 * 262, -60 + 0.479 * 262];
 export const RIDGE_LOOKOUT = { name: 'Ridge Lookout', x: RL[0], z: RL[1], r: 10, h: baseHeight(RL[0], RL[1]), blend: 9, mat: 'gravel' };
 PADS.push(RIDGE_LOOKOUT);
+// Caldera Turnout (2026-12-06): a small gravel pull-out on the bench east of Fern Gully Track, just past
+// Caldera Wall's finish, so the trail has a finish spawn point (src/spawns.js: the fan of spots past
+// the gate; the one it takes is 14.3 m out). Level with the track's own tread where it meets it
+// (Fern Gully's profile is 28.5-28.6 m there), cut into the bench's low rim. Its core stays off the
+// tread: the track's centre line and grade are unchanged, its tread edge moves by 7 cm at most (2.4 cm
+// 0.4 m in), and Caldera Wall is untouched. Placed by measurement: 0.1 m nearer the track lifts the
+// tread edge by about 0.5 m; much smaller or further off and the spot fails the spawn check.
+export const CALDERA_TURNOUT = { name: 'Caldera Turnout', x: 255.5, z: -203.2, r: 3, h: 28.55, blend: 6, mat: 'gravel' };
+PADS.push(CALDERA_TURNOUT);
 
 // --- Ember Pass Road: paved, from the coast road by Palm Cove up the south flank in hairpins
 const MS = coastAt(1.47);
