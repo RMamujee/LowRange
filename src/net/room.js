@@ -16,6 +16,10 @@ export const ROOM = {
   STATE_RATE: 30, STATE_BURST: 45,   // snapshots per second a peer may send us
   MSG_RATE: 8, MSG_BURST: 24,        // room messages per second
   MUD_RATE: 4, MUD_BURST: 6,         // of those, mud levels applied per second (a sender keeps to 2; the newest waiting one is applied later)
+  // of those, info (a name, map or look change after the first hello) applied per second: a new look rebuilds that
+  // player's whole truck and a new name its tag, so a peer sending a new one every message could stall our frames.
+  // An honest client sends one per garage change; over the rate the newest waits and is applied at the next free slot.
+  INFO_RATE: 1, INFO_BURST: 4,
   FLOOD: 400,           // messages dropped by the limiter before a peer is ignored for good
   JOIN_WINDOW: 20000,   // ms after we joined in which a 'full' from a peer we are still waiting on can turn us away
 };
@@ -59,6 +63,7 @@ export class Room {
       buf: new SnapBuffer(), bState: new Bucket(ROOM.STATE_RATE, ROOM.STATE_BURST), bMsg: new Bucket(ROOM.MSG_RATE, ROOM.MSG_BURST),
       line: null, run: '', pinging: false, snaps: 0, hi: false, // hi: its headlights are on high beam ([daynight])
       mud: null, mudNext: null, bMud: new Bucket(ROOM.MUD_RATE, ROOM.MUD_BURST), // its truck's mud { b, w, d } (null: never told: drawn clean)
+      infoNext: null, bInfo: new Bucket(ROOM.INFO_RATE, ROOM.INFO_BURST), // a hello / info over the info rate, waiting
     };
     this.peers.set(id, p);
     this.t.sendMsg(this.hello(), id);
@@ -93,13 +98,8 @@ export class Room {
         if (p.state !== 'version') { p.state = 'version'; this.t.sendMsg({ t: 'bad', v: PROTO }, id); this.on.info?.(p); }
         return;
       }
-      const first = p.state !== 'ok';
-      const carChanged = JSON.stringify(p.car) !== JSON.stringify(m.car);
-      p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run; p.rear = m.rear === true; p.hi = m.hi === true;
-      if (m.mud) { p.mud = m.mud; p.mudNext = null; } // (an older client sends none: its truck stays as it was, clean)
-      if (carChanged || first) p.buf.clear();
-      if (m.t === 'hello' && first) this.t.sendMsg(this.hello('info'), id); // answer a late joiner's hello with ours
-      this.on.info?.(p, { first, carChanged });
+      if (p.state === 'ok' && !p.bInfo.take(this.now())) { p.infoNext = m; return; } // over the info rate: the newest waits (tick)
+      this.applyInfo(p, m);
       return;
     }
     // A peer can speak only for itself. 'bad' (it runs another version) and 'full' (its room is full) count only
@@ -125,6 +125,18 @@ export class Room {
       p.line = m.target === null ? null : { target: m.target, end: m.end };
       this.on.line?.(p, m);
     }
+  }
+
+  // a checked hello / info on our protocol version: the peer's name, map, truck and its look
+  applyInfo(p, m) {
+    p.infoNext = null;
+    const first = p.state !== 'ok';
+    const carChanged = JSON.stringify(p.car) !== JSON.stringify(m.car);
+    p.state = 'ok'; p.name = m.name; p.map = m.map; p.car = m.car; p.run = m.run; p.rear = m.rear === true; p.hi = m.hi === true;
+    if (m.mud) { p.mud = m.mud; p.mudNext = null; } // (an older client sends none: its truck stays as it was, clean)
+    if (carChanged || first) p.buf.clear();
+    if (m.t === 'hello' && first) this.t.sendMsg(this.hello('info'), p.id); // answer a late joiner's hello with ours
+    this.on.info?.(p, { first, carChanged });
   }
 
   gotState(raw, id) {
@@ -158,6 +170,7 @@ export class Room {
       if (now - p.lastSeen > ROOM.SILENT) { this.peerLeave(p.id, 'lost'); continue; }
       if (p.state === 'connecting' && now - p.joinedAt > ROOM.HELLO_WAIT) p.state = 'silent';
       if (p.mudNext) this.applyMud(p, now);
+      if (p.infoNext && p.bInfo.take(now)) this.applyInfo(p, p.infoNext);
     }
     if (now - this.lastPing > ROOM.PING_EVERY) {
       this.lastPing = now;

@@ -11,7 +11,7 @@ import { Room } from './room.js';
 import { newSnap, encodeState, STATE_BYTES_HOOKED, F, cleanName, parseRoomCode, newRoomCode, mudWire } from './protocol.js';
 import { newSample } from './interp.js';
 import { sampleTruck, pointOn } from './sample.js';
-import { TowLink, movingAnchor, setAnchor, hookLocal, nearEnd, ratedPull, rigMass, TOW } from './tow.js';
+import { TowLink, movingAnchor, setAnchor, hookLocal, nearEnd, ratedPull, rigMass, TOW, AskGate } from './tow.js';
 import { winchSpec } from '../winch/winch.js';
 import { RemoteTruck, RopeLine, PLAYER_COLORS, newFrustum, viewFrustum } from './remote_view.js';
 import { NetUi } from './ui.js';
@@ -42,7 +42,7 @@ export function createSession(ctx) {
     name: loadName(), code: null, room: null, transport: null, busy: false, status: '', error: '', copied: false,
     remotes: new Map(), colors: new Map(), nextColor: 0, bests: new Map(),
     sendAcc: 0, seq: 0, cfg: 0, carKey: '', snap: newSnap(), buf: new Uint8Array(STATE_BYTES_HOOKED),
-    ask: null, line: null, req: null, tow: null, uiT: 0, healthAt: 0, watch: null, frustum: newFrustum(),
+    ask: null, line: null, req: null, gate: new AskGate(), tow: null, uiT: 0, healthAt: 0, watch: null, frustum: newFrustum(),
     mudRaw: { body: 0, tyre: 0, dry: 0 }, mudQ: { b: 0, w: 0, d: 0 }, mudSent: { b: 0, w: 0, d: 0 }, mudAt: -1e9, hiSent: false, hiAt: -1e9,
   };
 
@@ -314,12 +314,15 @@ export function createSession(ctx) {
   function onTow(p, m) {
     const now = performance.now();
     switch (m.op) {
-      case 'ask': // someone wants to winch us
-        if (S.tow || (S.req && S.req.id !== p.id) || !ctx.isDriving()) { S.room.send({ t: 'tow', op: 'no' }, p.id); return; }
-        S.req = { id: p.id, end: m.end, until: now + 15000, name: p.name };
+      case 'ask': { // someone wants to winch us (AskGate: a repeat changes nothing, a player just turned down hears no)
+        const v = S.gate.offer(p.id, now, S.req, !!S.tow || !ctx.isDriving());
+        if (v === 'same') return;
+        if (v === 'no') { S.room.send({ t: 'tow', op: 'no' }, p.id); return; }
+        S.req = { id: p.id, end: m.end, until: now + 15000, at: now, name: p.name };
         ui.setPrompt(`${p.name} wants to winch your truck: Enter accepts, L says no`);
         note(`${p.name} wants to hook a winch line to your truck`, 5);
         return;
+      }
       case 'cancel': if (S.req?.id === p.id) { S.req = null; ui.setPrompt(null); } return;
       case 'ok': { // they accepted: hook up
         if (!S.ask || S.ask.id !== p.id) return;
@@ -375,8 +378,9 @@ export function createSession(ctx) {
   }
   function onKey(e) {
     if (!ctx.isDriving() || e.repeat) return;
-    if (e.code === 'Enter' && S.req) { e.preventDefault(); acceptTow(); return; }
-    if (e.code === 'KeyL' && S.req) { S.room?.send({ t: 'tow', op: 'no' }, S.req.id); S.req = null; ui.setPrompt(null); return; }
+    // Enter accepts only a prompt that has been up a moment, and not an Enter the spawn list already took (AskGate)
+    if (e.code === 'Enter' && S.req) { if (S.gate.canAccept(S.req, performance.now(), e)) { e.preventDefault(); acceptTow(); } return; }
+    if (e.code === 'KeyL' && S.req) { S.room?.send({ t: 'tow', op: 'no' }, S.req.id); S.gate.refused(S.req.id, performance.now()); S.req = null; ui.setPrompt(null); return; }
     if (e.code === 'KeyL' && S.tow) releaseTow();
   }
   function updateLines(now, dt) {
@@ -404,7 +408,7 @@ export function createSession(ctx) {
         if (t.link.broken()) releaseTow();
       }
     }
-    if (S.req && now > S.req.until) { S.room?.send({ t: 'tow', op: 'no' }, S.req.id); S.req = null; ui.setPrompt(null); }
+    if (S.req && now > S.req.until) { S.room?.send({ t: 'tow', op: 'no' }, S.req.id); S.gate.refused(S.req.id, now); S.req = null; ui.setPrompt(null); }
     if (S.ask && now > S.ask.until) { S.ask = null; }
     // draw other players' lines (our own winch line is drawn by the winch view)
     for (const R of S.remotes.values()) {
