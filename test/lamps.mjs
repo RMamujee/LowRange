@@ -153,7 +153,11 @@ function run(kind) {
     car.repair(); view.repairDamage();
     d.gear = -1; d.running = true; d.dead = false;
     check(st({ ...drive, brake: 0.8, lights: 1 }).reverse === true && L.state().brake === true && L.state().beam > 0, `${id} ${kind}: lamps not back after a repair`);
+    // dispose: every lamp material this truck made goes with it (the reverse lens one was left behind)
+    const gone = new Set(), own = [L.mat, ...L.headMats, ...view.tailMats];
+    for (const m of own) m.addEventListener('dispose', () => gone.add(m));
     view.dispose(); car.destroy();
+    check(own.every((m) => gone.has(m)), `${id} ${kind}: ${own.filter((m) => !gone.has(m)).map((m) => m.name).join(', ')} not disposed with the view`);
   }
 }
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 if (!process.env.MAP) {
   let failed = 0;
-  for (const map of ['park', 'race', 'crawl']) {
+  for (const map of ['park', 'race', 'crawl', 'jungle', 'desert', 'snow']) {
     try { process.stdout.write(execFileSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, MAP: map }, encoding: 'utf8' })); }
     catch (e) { failed++; process.stdout.write(e.stdout || ''); console.log(`  FAIL ${map}: ${e.message.split('\n')[0]}`); }
   }

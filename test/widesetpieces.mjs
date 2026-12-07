@@ -204,9 +204,11 @@ if (pf === 'audit') {
       console.log(`  ${okB && okL ? 'ok ' : 'BAD'} ${c.name.padEnd(20)} ${c.type.padEnd(9)} ${c.len} m: easiest line's hardest moment ${best.toFixed(2)}${okB ? '' : ' (a bypass)'}, longest easy run ${run.toFixed(1)} m${okL ? '' : ' (a lane)'}`);
     }
   }
-  // (the other map's set-piece trails too: the templates must differ across both maps)
-  const otherMap = process.env.MAP === 'desert' ? '../src/maps/jungle.js' : '../src/maps/desert.js';
-  const O = await import(otherMap);
+  // (the other maps' set-piece trails too: the templates must differ across the island, the desert
+  // and the snow map's Icefall Stair)
+  const others = ['jungle', 'desert', 'snow'].filter((m) => m !== (process.env.MAP || 'park'));
+  const O = { TRAILS: [] };
+  for (const m of others) O.TRAILS.push(...(await import(`../src/maps/${m}.js`)).TRAILS);
   const all = [...TRAILS, ...O.TRAILS].filter((t) => t.pieces);
   for (let a = 0; a < all.length; a++) for (let b = a + 1; b < all.length; b++) {
     const A = all[a].pieces.map((c) => c.type), B = all[b].pieces.map((c) => c.type), sa = new Set(A), sb = new Set(B), inter = [...sa].filter((q) => sb.has(q)).length;

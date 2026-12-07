@@ -245,6 +245,25 @@ for (const b of MAP.DECOR.bridges) {
   console.log(`tow: ${n} sea points, ${towBad} towed onto a deck`);
   if (towBad) bad(`${towBad} tows target a bridge or dock deck`);
 }
+// ---- water surfaces face up: the creek, its pool, the cascade's stream and plunge pool and the sea are
+// single-sided (front faces only), so a triangle wound the other way is culled from above (the two
+// pools were: drawn as fans the wrong way round, they were invisible and a truck waded in no water)
+{
+  const { buildCreek, buildSea } = await import('../src/art/jungle/water.js');
+  for (const g of [buildCreek(), buildSea()]) g.traverse((o) => {
+    if (!o.isMesh || o.material.side !== 0) return;
+    const p = o.geometry.attributes.position;
+    let up = 0, down = 0;
+    for (let t = 0; t < p.count; t += 3) {
+      const ux = p.getX(t + 1) - p.getX(t), uz = p.getZ(t + 1) - p.getZ(t), vx = p.getX(t + 2) - p.getX(t), vz = p.getZ(t + 2) - p.getZ(t);
+      const ny = uz * vx - ux * vz; // y of (b - a) x (c - a): > 0 faces up
+      if (ny > 1e-9) up++; else if (ny < -1e-9) down++;
+    }
+    if (!up && !down) return; // (the falls: an upright sheet)
+    console.log(`water ${g.name}: ${up} triangles face up, ${down} down`);
+    if (down) bad(`${down} ${g.name} water triangles face down (culled from above)`);
+  });
+}
 console.log(`${rocks.length} rocks (${rocks.filter((r) => r.embed).length} embedded), ${MAP.PROPS.length} box colliders`);
 console.log(fail ? `${fail} FAILED` : 'all checks passed');
 process.exit(fail ? 1 : 0);

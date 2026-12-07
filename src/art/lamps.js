@@ -284,6 +284,7 @@ export class RearLamps {
     this.L = L;
     const mat = this.mat = new THREE.MeshStandardMaterial({ color: 0xc4c2bb, emissive: 0xfff2d8, emissiveIntensity: 0, roughness: 0.25, flatShading: true, name: 'ReverseLamp' });
     mat.userData.outlineId = 0; // no outline round a lens a few pixels big
+    this.own.push(mat);
     L.reverse = mat; // (src/fx/mud_coat.js keeps userData.lights materials shared: the view drives their glow)
     const width = spec.chassis.size[0];
     const st = { ...REVERSE.default, ...(REVERSE[spec.body] || {}), ...(spec.lamps?.reverse || {}) };
