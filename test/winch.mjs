@@ -312,13 +312,15 @@ if (slopeCase) {
   const old = car;
   old.destroy();
   car = placeAt(W, 'lc70', x0 + 1, z0, 0);
+  let n0 = msgs.length;
   ctl.attach(car);
   check(old.winch === null && !!car.winch && !car.winch.hooked && !WINCH_AUDIO.running, 'teleport / restart / repair: the new truck starts with the line stowed, the old one is let go');
-  check(msgs.some((m) => /stowed/.test(m)), 'and the driver is told');
+  check(msgs.length === n0, `quietly: the respawn's own toast is not covered by a winch one (${msgs.slice(n0).join(' | ') || 'none'})`);
   hookTo(W, car, manualPost(x0 + 1, z0 - 15));
   car.reset({ x: x0 + 1, y: heightAt(x0 + 1, z0) + 1, z: z0 }, 0); // rebuilt in place (Vehicle.reset / repair)
+  n0 = msgs.length;
   ctl.attach(car);
-  check(!car.winch.hooked, 'a truck rebuilt in place (Vehicle.reset / repair) has its line stowed too');
+  check(!car.winch.hooked && !WINCH_AUDIO.running && msgs.length === n0, 'a truck rebuilt in place (Vehicle.reset / repair) has its line stowed too, quietly');
   const wrx = placeAt(W, 'wrx', x0 + 6, z0, 0);
   ctl.attach(wrx);
   check(wrx.winch && wrx.winch.ws.kind === 'compact' && wrx.winch.ws.line === 20, `the Rally Sedan carries the compact winch (${wrx.winch?.ws.line} m, ${(wrx.winch?.ws.pull / 1000).toFixed(1)} kN)`);
@@ -381,6 +383,10 @@ if (slopeCase) {
   // the choice survives a new truck (respawn); a rig without a rear winch stays on the front one
   car.destroy(); car = placeAt(W, 'lc70', x0, z0, 0); ctl.attach(car);
   check(car.winch.ws.end === 'rear' && !car.winch.hooked, 'a respawned truck keeps the rear winch selected, stowed');
+  hookTo(W, car, behind); // respawn with the rear line out: stowed on the new truck, no winch toast over the respawn's
+  check(car.winch.ws.end === 'rear' && car.winch.hooked, 'the rear line is hooked again before the respawn');
+  { const n0 = msgs.length; car.destroy(); car = placeAt(W, 'lc70', x0, z0, 0); ctl.attach(car);
+    check(car.winch.ws.end === 'rear' && !car.winch.hooked && msgs.length === n0, `respawn with the rear line hooked: stowed, quietly (${msgs.slice(n0).join(' | ') || 'none'})`); }
   const bare = spec('taco'); delete bare.winch.rear;
   const noRear = new Vehicle(RAPIER, W.world, bare, W.terrain, { x: x0 + 8, y: heightAt(x0 + 8, z0) + 1.2, z: z0 }, 0);
   ctl.attach(noRear);
