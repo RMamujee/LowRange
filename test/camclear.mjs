@@ -82,6 +82,10 @@ check(!cc.blocked(tree.x + 1, tree.y + 0.8, tree.z), 'under the canopy, beside t
   check(Math.hypot(old.x - tree.x, old.z - tree.z) < 0.01 && cc.blocked(old.x, old.y, old.z), 'repro: the old Spotter stand is inside the tree');
   const s = cc.spot(p, fwd, side, 1.7, target);
   check(!cc.blocked(s.x, s.y, s.z) && cc.clearDist(target, s) >= s.distanceTo(target) - 0.05, `spot() stand is clear and sees the truck (${s.distanceTo(target).toFixed(1)} m away)`);
+  // a truck standing on its nose or tail has no flat forward (main.js: fwd.y = 0 then normalize gives
+  // zero, side too): the stand must not collapse onto the truck, it keeps the last good forward
+  const v = cc.spot(p, V(0, 0, 0), V(0, 0, 0), 1.7, target);
+  check(Math.hypot(v.x - p.x, v.z - p.z) >= 3.5 && Number.isFinite(v.x + v.y + v.z), `truck vertical (zero flat forward): spot() still stands off the truck (${Math.hypot(v.x - p.x, v.z - p.z).toFixed(1)} m)`);
 }
 
 // Driving past the tree, frame by frame (60 fps, 5 m/s, main.js's chase maths: lerp towards the

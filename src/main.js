@@ -776,6 +776,7 @@ mapBtns.forEach((b) => b.addEventListener('click', () => selectMap(b.dataset.id)
 function switchMap() {
   const o = ['optAuto', 'optLow', 'optAir'].map((id) => ($(id).checked ? 1 : 0)).join('');
   const q = new URLSearchParams({ map: selectedMap, car: String(selected), o, go: '1' });
+  if (input.lights) q.set('lights', String(input.lights)); // [daynight] the headlights stay as they were on the new map (store.js startLights)
   const cover = document.createElement('div');
   cover.id = 'loading'; cover.className = 'm-cover'; cover.textContent = `Loading ${mapName(selectedMap)}…`;
   document.body.appendChild(cover);
@@ -821,6 +822,7 @@ function resumeDrive() {
   if (!paused) return;
   paused = false;
   garage.close();
+  savedPsi = null; // [tyre pressure] a garage save may have cleared the saved live pressure (garage.js saveBuild): save it again
   audio.setMuted(muted);
   $('menu').classList.add('hidden');
   if ($('menu').contains(document.activeElement)) document.activeElement.blur();   // no menu button keeps keyboard focus while driving
@@ -856,7 +858,7 @@ function startDrive({ fresh = false } = {}) {
   playing = true;
   if (isRace) toast(`${spec.name} on the grid: 4-HI, ${car.dt.gearLabel === 'N' ? 'neutral' : '1st gear'}. Go on green; Up / Down arrows or the mouse wheel shift.`, 3.5);
   else toast(`${spec.name}: ${car.dt.range === 'low' ? '4-LOW' : 'HIGH'} range, neutral. Arrow Up (or mouse wheel up) for first gear.`, 3.5);
-  if (parkBrake) setTimeout(() => { if (parkBrake && playing) toast('Parking brake is ON: press P to release it', 3.5); }, 3700);
+  if (parkBrake) later(() => { if (parkBrake && playing) toast('Parking brake is ON: press P to release it', 3.5); }, 3700); // (a respawn drops it)
 }
 renderCards();
 selectMap(MAP_ID);
@@ -885,7 +887,7 @@ function frame(now) {
     }
     if (n === MAX_STEPS) acc = 0;
     looseProps.update(car.chassis.translation()); looseProps.sync(); // [physics props]
-    view.update(playing ? input : null);
+    view.update(playing || paused ? input : null); // paused: the lamps stay as they were (headlights on at night behind the menu)
     winch.frame(car, view, dt, keys, playing && !paused, !!(game.active?.assisted || courses?.focus?.assisted || race?.assisted)); // [winch] keys, line, board
     updateCamera(dt);
     // [map views] jungle: level of detail, water, and deep-sea recovery to the nearest road; desert: sand tyre marks

@@ -122,6 +122,9 @@ export class CamClear {
   // see the truck; falls back to the preferred one pulled in towards the truck (not closer than
   // 3.5 m: main.js picks a new stand under 3 m, which would then happen every frame)
   spot(p, fwd, side, eyeY, target) {
+    // a truck on its nose or tail has no flat forward (zero after main.js flattens it): the last good one
+    const lf = this.spotFwd ||= new THREE.Vector3(0, 0, -1);
+    if (fwd.x * fwd.x + fwd.z * fwd.z < 1e-12) { fwd = lf; side = new THREE.Vector3(lf.z, 0, -lf.x); } else lf.copy(fwd);
     const tries = [[9, 3], [9, -3], [7, 4], [7, -4], [12, 2], [12, -2], [5, 5], [5, -5]];
     const s = new THREE.Vector3();
     for (const [a, b] of tries) {

@@ -83,7 +83,8 @@ export class WinchView {
   // on every new VehicleView. Static meshes on the body: nothing is updated per frame.
   mount(view, ws, rear = null) {
     if (this.mounted?.view === view) return;
-    this.mounted = { view, group: null, rear: null };
+    this.freeDrums(); // the last truck's drums (its view already removed them; its geometry went with it)
+    this.mounted = { view, group: null, rear: null, mats: [] };
     if (!view || !ws) return;
     this.mounted.group = this.drum(view, ws);
     if (rear) {
@@ -97,12 +98,13 @@ export class WinchView {
 
   drum(view, ws) {
     const g = new THREE.Group(); g.name = 'winch-drum';
-    const drumMat = std(COL.drum), steel = std(0x776c64);
+    const drumMat = std(COL.drum), steel = std(0x776c64), ropeMat = std(COL.rope);
+    this.mounted.mats.push(drumMat, steel, ropeMat); // this drum's own: disposed with the mount (freeDrums), shared with nothing
     const big = ws.kind !== 'compact';
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.085 : 0.05, big ? 0.085 : 0.05, big ? 0.42 : 0.2, 8), drumMat);
     drum.rotation.z = Math.PI / 2; drum.position.set(0, 0.02, 0.09);
     const ends = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.58 : 0.3, big ? 0.17 : 0.1, 0.12), steel); ends.position.set(0, 0.02, 0.1);
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.07 : 0.042, big ? 0.07 : 0.042, big ? 0.3 : 0.14, 8), std(COL.rope)); rope.rotation.z = Math.PI / 2; rope.position.set(0, 0.02, 0.09);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.07 : 0.042, big ? 0.07 : 0.042, big ? 0.3 : 0.14, 8), ropeMat); rope.rotation.z = Math.PI / 2; rope.position.set(0, 0.02, 0.09);
     const lead = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.24 : 0.12, 0.09, 0.03), steel); lead.position.set(0, 0, 0.0);
     const hole = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.12 : 0.06, 0.035, 0.035), drumMat); hole.position.set(0, 0, -0.012);
     g.add(drum, rope, ends, lead, hole);
@@ -175,5 +177,8 @@ export class WinchView {
     } else { this.preview.count = 0; this.mark.visible = false; }
   }
 
-  dispose() { this.scene.remove(this.root); }
+  // the mounted drums' materials (the ones drum() made: the mud coat may since have swapped copies onto the meshes)
+  freeDrums() { for (const m of this.mounted?.mats ?? []) m.dispose(); if (this.mounted) this.mounted.mats = []; }
+
+  dispose() { this.scene.remove(this.root); this.freeDrums(); }
 }

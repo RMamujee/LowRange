@@ -39,11 +39,11 @@ export class WinchController {
   get winch() { return this.w; }
   get has() { return !!this.w; }
 
-  // a new truck: its line is stowed (teleport, restart, repair, rig change, map start)
+  // a new truck: its line is stowed (teleport, restart, repair, rig change, map start), quietly: the
+  // respawn's own toast says what happened and a winch toast the next frame would cover it
   attach(car) {
     if (car === this.car && (!car || car.chassis === this.chassis)) return;
-    if (car === this.car) { this.chassis = car.chassis; if (this.w?.hooked) { this.unhook(); } return; } // rebuilt in place (Vehicle.reset / repair)
-    const was = this.w && this.w.hooked;
+    if (car === this.car) { this.chassis = car.chassis; if (this.w?.hooked) { this.w.unhook(); this.latch = 0; quietAudio(); } return; } // rebuilt in place (Vehicle.reset / repair)
     if (this.car && this.car.winch) this.car.winch = null;
     this.car = car; this.chassis = car?.chassis ?? null; this.w = null; this.aiming = false; this.cands = []; this.latch = 0; this.kDown = -1;
     this.pair = { front: null, rear: null };
@@ -54,7 +54,6 @@ export class WinchController {
       this.w = (this.end === 'rear' && this.pair.rear) || this.pair.front;
       car.winch = this.w;
     }
-    if (was) this.toast('Winch line unhooked and stowed', 2);
   }
 
   // change to the other winch (front <-> rear); only while the one in use is stowed

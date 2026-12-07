@@ -78,6 +78,7 @@ for (const [id, sky, fog] of [['park', SKY_PARK, 0xe4dcc0], ['race', SKY_PARK, 0
 }
 check(fmtClock(0) === '0:00' && fmtClock(21 + 40 / 60) === '21:40' && fmtClock(23.9999) === '23:59' && fmtClock(24) === '0:00', 'fmtClock');
 check(parseClock('21:30') === 21.5 && parseClock('7') === 7 && parseClock('19.25') === 19.25 && parseClock('24') === 0 && parseClock('25') === null && parseClock('x') === null && parseClock(null) === null && Math.abs(parseClock('7:5') - (7 + 5 / 60)) < 1e-9, 'parseClock');
+check(parseClock('12:75') === null && parseClock('12:60') === null && parseClock('6:99') === null && parseClock('24:30') === null && Math.abs(parseClock('12:59') - (12 + 59 / 60)) < 1e-9 && parseClock('24:00') === 0 && parseClock('0:00') === 0, `parseClock rejects minutes of 60 and over (?time=12:75 was ${parseClock('12:75')})`);
 
 // ---------------- key light
 {
