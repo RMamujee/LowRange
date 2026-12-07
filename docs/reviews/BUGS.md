@@ -444,8 +444,15 @@ they were fixed from reading and are not yet confirmed in a browser.
   island, the desert and the snow map.
 
 Found, not fixed:
-- Caldera Wall still has no finish spawn. Swept every metre within 26 m of the finish gate: the only
-  ground that passes grade and roughness is Coast Road tarmac about 15 m lower. It needs a pad or a spur.
+- Caldera Wall had no finish spawn. Swept every metre within 26 m of the finish gate: the only
+  ground that passes grade and roughness is Coast Road tarmac about 15 m lower. FIXED later on
+  2026-12-06:
+  - The Caldera Turnout gravel pad (`src/maps/jungle.js`). "Caldera Wall: finish" is at (255.5, -203.12),
+    14.3 m out. Caldera Wall's line is unchanged, and Fern Gully's tread edge moves 7 cm at most.
+  - The recovery builder (`src/winch/recovery_points.js`) now keeps posts out of spawn footprints and
+    trail spawn drive corridors. That moved rp-384 off the pad, plus four posts that already stood in a
+    spawn footprint or corridor: jungle rp-84 and rp-178, park rp-293, snow rp-163.
+  - Details are in HANDOFF, "Caldera Wall's finish spawn, built".
 - Desert camp (`src/maps/desert.js`): two small rocks sit inside the `camp-tank` collider. Hidden, harmless.
 - Snow dressing (`src/snow/view.js`): shrubs and snow mounds are kept off paths but not off the lodge
   buildings. Not checked in a browser.

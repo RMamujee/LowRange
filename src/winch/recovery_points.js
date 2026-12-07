@@ -23,9 +23,11 @@
 // nothing flatter is in reach; then EDGE m off the tread; then WALL_SLOPE in the foot of a wall; last,
 // INSIDE m within a wide corridor's own edge and LINE_CLEAR m off every line through it), no more than BELOW m under the stuck nose (or, where the trail itself
 // runs downhill, under the trail beside the post: `lowest`), and clear of every
-// rock, trunk, box prop and loose prop. A crux with no such spot is reported (`uncovered`), never
+// rock, trunk, box prop and loose prop, and out of every spawn point's truck footprint and every trail
+// spawn's drive to its gate (src/spawns.js; SPAWN_CLEAR). A crux with no such spot is reported (`uncovered`), never
 // silently dropped. Deterministic; no three.js and no DOM, so Node tests use it as is.
 import { MAP, MAP_ID, SIZE, TRAILS, ROADS, COURSES, TRACK, PROPS, MAT, heightAt, materialAt, pathPoint } from '../terrain.js';
+import { buildSpawnPoints, FOOT } from '../spawns.js';
 
 export const RP = {
   STEP_DS: 0.5, STEP_RISE: 0.3, STEP_RUN: 1.5,
@@ -50,6 +52,8 @@ export const RP = {
   ROCK_OVER: 0.9,       // m a rock may stand above the straight line (the line bends over it)
   PAST_END: 12,         // m past a trail's end a post may stand (on along its last heading)
   STRETCH_DS: 2,        // m: along every crawl trail (each line, each way) a truck stuck anywhere has a post
+  SPAWN_CLEAR: 0.5,     // m a post stays outside a spawn point's truck footprint (src/spawns.js FOOT), and
+                        // outside a trail spawn's drive to its gate (the corridor approachClear keeps clear)
 };
 
 // ---------------------------------------------------------------- spatial helpers
@@ -215,10 +219,39 @@ export function buildRecoveryPoints(opts = {}) {
     return d;
   };
 
+  // where trucks are put down: every spawn point's truck footprint and, for a trail spawn, its drive to
+  // the trail mouth (src/spawns.js, built from the same rocks, trees and loose props, so every player
+  // gets the same list). A post there would stand in or under the spawned truck.
+  const spawns = opts.spawns ?? buildSpawnPoints({ rocks: opts.rocks, trees: opts.trees, extra: opts.extra, warn: () => {} });
+  const keepOut = [];
+  for (const s of spawns) {
+    const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+    keepOut.push({ box: true, x: s.x, z: s.z, fx, fz, hl: FOOT.hl + FOOT.margin, hw: FOOT.hw + FOOT.margin });
+    if (s.kind === 'trail' && TRAILS[s.trail]) {
+      const t = TRAILS[s.trail], m = pathPoint(t, s.end ? t.length : 0);
+      keepOut.push({ box: false, ax: s.x, az: s.z, bx: m.x, bz: m.z, hw: FOOT.hw + 0.2 });
+    }
+  }
+  const inSpawn = (x, z) => {
+    const c = RP.SPAWN_CLEAR + RP.POST_R;
+    for (const k of keepOut) {
+      if (k.box) {
+        const dx = x - k.x, dz = z - k.z;
+        if (Math.abs(dx * k.fx + dz * k.fz) < k.hl + c && Math.abs(-dx * k.fz + dz * k.fx) < k.hw + c) return true;
+      } else {
+        const ex = k.bx - k.ax, ez = k.bz - k.az, L2 = ex * ex + ez * ez || 1;
+        const u = Math.max(0, Math.min(1, ((x - k.ax) * ex + (z - k.az) * ez) / L2));
+        if (Math.hypot(x - k.ax - ex * u, z - k.az - ez * u) < k.hw + c) return true;
+      }
+    }
+    return false;
+  };
+
   // post footprint
   const ob = [];
   const footprint = (x, z, slope = RP.POST_SLOPE, margin = RP.TREAD_MARGIN, own = null, ownMargin = margin) => {
     if (!(Math.abs(x) < lim && Math.abs(z) < lim)) return 'outside the map';
+    if (inSpawn(x, z)) return 'spawn';
     for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const m = materialAt(x + dx, z + dz);
       if (m === MAT.WATER || m === MAT.MUD) return m === MAT.WATER ? 'water' : 'bog';
