@@ -446,6 +446,9 @@ they were fixed from reading and are not yet confirmed in a browser.
 Found, not fixed:
 - Caldera Wall still has no finish spawn. Swept every metre within 26 m of the finish gate: the only
   ground that passes grade and roughness is Coast Road tarmac about 15 m lower. It needs a pad or a spur.
+  Later on 2026-12-06 a pad and a spur were both measured (HANDOFF, "Caldera Wall's missing finish
+  spawn"). One pad passes every spawn rule and test, but the only spot it can use already holds
+  recovery post rp-384, inside the spawn footprint. Not shipped; the owner has to decide.
 - Desert camp (`src/maps/desert.js`): two small rocks sit inside the `camp-tank` collider. Hidden, harmless.
 - Snow dressing (`src/snow/view.js`): shrubs and snow mounds are kept off paths but not off the lodge
   buildings. Not checked in a browser.
