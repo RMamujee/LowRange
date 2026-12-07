@@ -35,7 +35,7 @@ export function parseClock(s) {
   const t = String(s).trim();
   let h = null;
   const m = /^(\d{1,2})(?::(\d{1,2}))?$/.exec(t);
-  if (m) h = +m[1] + (m[2] ? +m[2] / 60 : 0);
+  if (m) h = m[2] && +m[2] > 59 ? null : +m[1] + (m[2] ? +m[2] / 60 : 0); // (minutes 0-59: '12:75' is no time)
   else if (/^\d+(\.\d+)?$/.test(t)) h = +t;
   if (h == null || !Number.isFinite(h) || h < 0 || h > 24) return null;
   return wrap24(h);
