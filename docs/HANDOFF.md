@@ -1120,6 +1120,8 @@ The sliding share on ice is the static / sliding difference: a tyre that breaks 
 
 ## Backspace respawn (`src/respawn.js`)
 
+**Shift+Backspace or Delete (2026-12-06): back on your wheels in place.** `rightInPlace` in `main.js` puts a new, fully repaired truck at the truck's own spot and heading (the camera's heading if it stands on its nose or tail), settled as Backspace leaves it. The run clock, Backspace's target, the last spawn and the ruts are unchanged; a run it is used on is marked assisted, like a winched one (the finish toast says "winch assisted"). Checked in a browser: a Pickup on its lid at the trailhead comes back upright within 0.01 m, with either key. Playtest: on a ledge, wedged between rocks, in a race, mid-course on The Gauntlet, and in a room.
+
 Backspace no longer repairs in place. It puts a new, fully repaired truck (upright, at rest, engine running, neutral, parking brake on; range, 4WD, lockers, rear steer and tyre pressure kept; the winch line stowed by the new truck; ruts and the desert's sand marks cleared; pending run toasts dropped) at:
 
 1. the start of the crawl you most recently **started**, if you started one since your last spawn and have not finished it or picked a spawn point since; otherwise
@@ -1268,7 +1270,7 @@ Everything a human still has to try, in one place. The automated tests cover the
 - [ ] Stuck at a ledge (Gauntlet Ledges II and the Waterfall, Granite Steps, Ember Stairs, Redwall Stairway): is the anchor offered first the one you would pick? Is the line speed right (0.75 m/s free, 0.15 m/s at the rated pull)?
 - [ ] Bogged (Bog Run, the Gauntlet's Bog & Ford, Plantation Road's dips): winching out in neutral and with the wheels helping.
 - [ ] Angled pulls on a slope or a staircase: a side pull can roll a truck (it did in an early test with an anchor about 40 degrees off the nose on the Waterfall); the sort now weighs the angle heavily, but check it feels fair.
-- [ ] The winch against the parking brake: at 1.5 x weight it drags a braked truck on dirt (the tyres give about 0.85 x weight). Right, or should the brakes win?
+- [ ] The winch against the parking brake: at 1.7 x weight (1.15 x for the compact winch; raised from 1.5 and 1.0 on 2026-12-06) it drags a braked truck on dirt (the tyres give about 0.85 x weight). Right, or should the brakes win?
 - [ ] The line at each Pixel size and look (Soft / Standard / Vivid): readable, no popping; the sag when slack; the line over a crest.
 - [ ] Recovery posts: easy to tell from the trail markers, never in the way of the line you would drive, none in a silly place (the jungle's Basalt Garden causeway has posts driven into the bank right at the tread edge).
 - [ ] The winch board in small windows and at 125 / 150% display scaling (covered by `test/hudlayout.mjs` and `test/hudfit.mjs` since the integration pass; check it by eye).

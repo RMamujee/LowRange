@@ -311,6 +311,25 @@ function recover() {
   toast(`Back to the start of ${T.name}, repaired`, 2.5);
 }
 
+// Shift+Backspace (or Delete): back on your wheels where you are. A fresh, fully repaired truck at the truck's own
+// spot and heading (the heading the camera had if it stands on its nose or tail), settled as Backspace leaves it.
+// Nothing else changes: the run you are on keeps its clock, Backspace's target and the last spawn stay, the ruts
+// stay. A run it is used on counts as assisted (its own records), like one the winch pulled in.
+function rightInPlace() {
+  if (!car) return;
+  const p = car.chassis.translation(), q = car.chassis.rotation();
+  // the chassis's forward (local -z), flattened
+  const fx = -2 * (q.x * q.z + q.w * q.y), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+  const yaw = fx * fx + fz * fz > 0.04 ? Math.atan2(-fx, -fz) : camState.heading;
+  const at = { x: p.x, z: p.z, yaw };
+  respawnFresh(at.x, at.z, at.yaw, liftFor(at, spec));
+  settleAfterTeleport();
+  if (game.active) game.active.assisted = true;
+  if (courses) for (const c of courses.all) if (c.running) c.assisted = true;
+  if (race && race.racing && race.started) race.assisted = true;
+  toast('Back on your wheels, repaired. Parking brake on', 2.2);
+}
+
 // Y: restart the trail you're on from its start.
 function restartTrail() {
   if (!car) return;
@@ -545,6 +564,7 @@ const CONTROLS = [
   ['G', 'rear steer (Goat)'], ['[ / ]', 'tyres: air down / up (tap: next stop, hold: any psi)'], ['T', 'tyres: crawl / road pressure'], ['P', 'parking brake on / off'], ['B', 'handbrake (hold)'], ['I', 'start engine'],
   ['C', 'auto-clutch on/off'], // Backspace and Y can land on the same spot (a crawl you began): the help says so, each key keeps its own job
   ['Backspace', isRace ? 'respawn repaired at your last spawn (grid or checkpoint)' : isCrawl ? 'respawn repaired: course start if you began it, else last spawn' : 'respawn repaired: start of the crawl you began, else last spawn'],
+  ['Shift + Backspace', 'back on your wheels where you are, repaired (or Delete; the run counts as assisted)'],
   ['Y', isRace ? 'restart the race from the grid' : isCrawl ? 'restart the stage / section you are in, repaired' : 'restart the trail you are on (as Backspace on one you began)'], ['V', 'camera'], ['Z / X', 'zoom in / out'],
   ...WINCH_CONTROLS, // [winch] K anchor / hook, U / O in / out, L unhook
   ['Mouse drag', 'orbit camera'], ['M', 'map + waypoints'], ['J', 'spawn points (map list)'], ['N', 'mute'], ['Gamepad', 'RT / LT pedals, RB / LB shift, X clutch, B handbrake, A park brake'], ['Gamepad', 'Y range, D-pad up 4WD, left / right lockers, down respawn'], ['Gamepad', 'View camera, Start pause, R3 map, L3 headlights'], ['1', 'headlights: off / low / high beam'], ['H', 'help'], ['F10', 'settings (graphics, sound)'], ['Esc / Tab', 'pause / resume (Tab pauses while driving)'], // [daynight] 1 and L3
@@ -564,7 +584,7 @@ const TYRE_KEYS = { BracketLeft: -1, BracketRight: 1 };
 const KEYMAP = {
   KeyR: 'range', KeyQ: 'lockF', KeyE: 'lockR', KeyF: '4wd', KeyG: 'rsteer', KeyT: 'tyres', KeyI: 'ignition',
   KeyC: 'autoclutch', Backspace: 'recover', KeyY: 'restart', KeyV: 'camera', KeyN: 'mute', KeyM: 'map', KeyJ: 'spawns', KeyH: 'help', KeyP: 'park',
-  PageUp: 'up', PageDown: 'down', ArrowUp: 'up', ArrowDown: 'down',
+  PageUp: 'up', PageDown: 'down', ArrowUp: 'up', ArrowDown: 'down', Delete: 'upright',
   Digit1: 'lights', // [daynight] headlights off / low / high
 };
 
@@ -588,6 +608,7 @@ function action(name) {
     case 'ignition': if (d.running) msg = 'Engine already running'; else { msg = d.startEngine(); if (!msg) audio.starter(); } break;
     case 'autoclutch': d.autoClutch = !d.autoClutch; toast(d.autoClutch ? 'Auto-clutch ON' : 'Manual clutch: Space is your clutch pedal. Stalls are real now.'); break;
     case 'recover': recover(); break;
+    case 'upright': rightInPlace(); break;
     case 'restart': restartTrail(); break;
     case 'camera': camState.mode = (camState.mode + 1) % CAM_MODES.length; camState.spot = null; toast(CAM_MODES[camState.mode] + ' camera', 1.2); break;
     case 'mute': muted = !muted; audio.setMuted(muted); toast(audio.muted ? 'Muted' : 'Sound on', 1.2); break;
@@ -609,9 +630,9 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (!playing) { if (e.code === 'Enter' && !e.target.closest?.('button, input, label, .card')) startDrive(); return; }
-  if (['Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(e.code)) e.preventDefault();
+  if (['Space', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(e.code)) e.preventDefault();
   if (hud.mapKey(e)) { e.preventDefault(); return; } // [spawns] the map's spawn list takes arrows / Enter
-  if (!e.repeat && KEYMAP[e.code]) action(KEYMAP[e.code]);
+  if (!e.repeat && KEYMAP[e.code]) action(e.code === 'Backspace' && e.shiftKey ? 'upright' : KEYMAP[e.code]); // Shift+Backspace: in place
   if (!e.repeat && TYRE_KEYS[e.code] && car) car.tyre.press(TYRE_KEYS[e.code]); // [tyre pressure] held: keeps going
   keys.add(e.code);
 });
@@ -905,7 +926,7 @@ function frame(now) {
       if (isRace) raceUpdate(dt); else if (crawl) updateCrawl(p, dt); else updateTrails(p); // [crawl]
       // stopped, holding the brake, in a forward gear: hint how to reverse
       if (input.brake > 0.9 && Math.abs(car.speed()) < 0.3 && car.dt.gear > 0) { revHint += dt; if (revHint > 1.2) { toast('To reverse: Arrow Down (or wheel down) through N to R, then W', 2.5); revHint = -6; } } else if (revHint > 0) revHint = 0;
-      if (car.upsideDown() && Math.abs(car.speed()) < 0.5) { if (!toastTimer || toastTimer < 0.1) toast('On your lid! Press Backspace to respawn', 1.5); }
+      if (car.upsideDown() && Math.abs(car.speed()) < 0.5) { if (!toastTimer || toastTimer < 0.1) toast('On your lid! Shift+Backspace rights it here, Backspace respawns', 1.8); }
       // pulling away against the parking brake: remind
       if (parkBrake && input.throttle > 0.3 && car.dt.gear !== 0 && toastTimer <= 0) toast('Parking brake is on: press P to release', 2); // repeats while you drive against it
       updateTyres(dt); // [tyre pressure] arrival toast, saving, soft-tyre warning, stuck hint

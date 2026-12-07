@@ -103,6 +103,7 @@ Pick a map in the menu, or open it directly with `?map=park|crawl|jungle|desert|
 | U / O / L | winch in / pay out / unhook |
 | ; | front / rear winch (the rear one picks anchors behind; with the line stowed) |
 | Backspace | respawn, repaired: the start of the crawl you began, else your last spawn |
+| Shift + Backspace (or Delete) | back on your wheels where you are, repaired; the run counts as assisted |
 | Y | restart the trail (The Gauntlet: the stage) you are on |
 | J | spawn points |
 | M | map and waypoints |
